@@ -2,6 +2,13 @@
 
 Newest first. Each release's build number is the commit count on `main`.
 
+## Week of 2026-12-05
+- **Picture messages arrive live** on the Mac: a new photo or group text shows up in Messages (and in an open conversation) right away, instead of on the next refresh.
+- **Who said what in group texts:** each sender's name now appears above their messages in a group conversation.
+- **Safer group replies:** in a group conversation the Mac now tells you that a reply goes to one person only as a text, so you don't accidentally answer the whole group privately. Reply to the group on the phone.
+- **Contact photos on message banners:** Mac notifications for texts and chats (Messages, WhatsApp and other messaging apps) show the sender's picture instead of the app icon.
+- **1×1 "Send clipboard" widget** for Android: one tap sends what you copied to the Mac. Long-press the home screen → Widgets → Conduit → Send clipboard.
+
 ## Week of 2026-11-28
 - **Picture messages and group texts in Messages** on the Mac: photos show right in the conversation (click one to open it in Preview, right-click to save or copy), and conversations whose latest message is an MMS now show up in the list. Videos and other attachments show as a label for now — open those on the phone.
 - **Pick a contact in New Message:** start typing a name in the "To" field and choose from your phone's contacts.

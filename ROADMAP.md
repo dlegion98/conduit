@@ -8,7 +8,11 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
   conversation's notification on the phone; Android only lets the default SMS app change the read flag itself.)
 - [x] MMS/image messages in Messages (view only first). (2026-11-28: pictures load on demand; video/audio/vCard show as a
   label. New incoming MMS don't push live yet — they appear on the next refresh, and the notification still mirrors.)
-- [ ] MMS: push new picture messages live (observe the MMS table like SMS), and show who sent each message in group threads.
+- [x] MMS: push new picture messages live (observe the MMS table like SMS), and show who sent each message in group threads.
+  (2026-12-05: downloaded incoming MMS push as `sms-received`; replies in a group thread now warn that they go to one
+  person only.)
+- [ ] MMS: reply to a whole group from the Mac (send as a group MMS to every participant; needs the thread's recipient
+  list and MMS sending, which only the default SMS app can do reliably — investigate).
 - [ ] MMS: send a photo from the Mac (drag an image into a conversation).
 - [x] Mirror: map Mac arrow keys/Tab to Android D-pad, and pinch-to-zoom from the trackpad. (2026-11-21: arrows move the
   cursor in text fields, Shift extends the selection; the pinch is sent when the trackpad gesture ends, not live.)
@@ -26,7 +30,8 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
 
 - [ ] Fold: show webcam status/preview on the cover screen while unfolded (Jetpack WindowAreaController rear display), if Samsung supports it.
 - [x] Fold: Mac mirror window remembers separate sizes for folded vs unfolded. (2026-11-21, landscape too)
-- [ ] Messages: contact photos on SMS notification banners.
+- [x] Messages: contact photos on SMS notification banners. (2026-12-05: any messaging app's notification sends its
+  large icon as `photo`; the Mac banner uses it instead of the app icon.)
 - [x] Messages: pick a contact by name in New Message (phone-side contact search). (2026-11-28)
 - [ ] Notification history: optional "keep across restarts" (off by default, since it would write message text to disk).
 - [ ] Mirror: live pinch (stream the gesture with `willContinue` strokes instead of replaying it at the end).
@@ -34,7 +39,10 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
   copying the phone's selection to the Mac clipboard)
 - [ ] Mirror: ⌥↑/↓ and ⌘↑/↓ in multi-line fields move by line using the field's layout (needs per-line positions from
   accessibility; today ⌘↑/↓ jump to the start/end of the text and plain ↑/↓ are a D-pad press).
-- [ ] Widget: a 1x1 "send clipboard" variant, and Mac battery on the widget's lock-screen/cover-screen version.
+- [x] Widget: a 1x1 "send clipboard" variant. (2026-12-05)
+- [ ] Widget: Mac battery on a lock-screen/cover-screen widget version.
+- [ ] MMS live push: if the phone is set not to auto-download MMS, a message downloaded later in place (same row) isn't
+  pushed live; it still shows on the next refresh. Check on the Fold whether Samsung Messages re-uses the row.
 
 ## Ideas / needs investigation
 - Call audio routing (macOS has no hands-free profile; possibly via a virtual audio device).
