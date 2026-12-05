@@ -60,6 +60,7 @@ class LinkWidget : AppWidgetProvider() {
 
         private fun refresh(context: Context, model: Model) {
             val manager = AppWidgetManager.getInstance(context) ?: return
+            ClipWidget.refresh(context, manager, model.connected)
             val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, LinkWidget::class.java)) }.getOrNull()
             if (ids == null || ids.isEmpty()) return
             val views = views(context, model)
@@ -106,7 +107,7 @@ class LinkWidget : AppWidgetProvider() {
             else -> "Not connected"
         }
 
-        private fun activity(context: Context, code: Int, intent: Intent): PendingIntent =
+        internal fun activity(context: Context, code: Int, intent: Intent): PendingIntent =
             PendingIntent.getActivity(context, code, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 

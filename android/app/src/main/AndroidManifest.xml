@@ -187,6 +187,19 @@
                 android:resource="@xml/link_widget_info" />
         </receiver>
 
+        <!-- 1x1 widget: send the clipboard to the Mac (also redrawn only on link changes) -->
+        <receiver
+            android:name=".feature.ClipWidget"
+            android:exported="true"
+            android:label="@string/widget_clip_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/clip_widget_info" />
+        </receiver>
+
         <receiver
             android:name=".service.ActionReceiver"
             android:exported="false" />

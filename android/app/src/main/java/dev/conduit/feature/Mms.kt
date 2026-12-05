@@ -22,6 +22,7 @@ object Mms {
     private const val ADDR_FROM = 137 // PduHeaders.FROM
     private const val ADDR_TO = 151   // PduHeaders.TO
     private const val MAX_IMAGE_SIDE = 1600
+    private const val TYPE_RETRIEVE_CONF = 132 // PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF: a downloaded incoming MMS
 
     /** One MMS row before its parts are read. `date` is in ms (the provider stores seconds). */
     data class Row(val id: Long, val threadId: Long, val date: Long, val outgoing: Boolean, val read: Boolean)
@@ -63,9 +64,11 @@ object Mms {
     fun messagesFor(context: Context, threadId: Long, limit: Int = 60): List<JSONObject> =
         rows(context, "${Telephony.Mms.THREAD_ID} = ?", arrayOf(threadId.toString()), limit).map { r ->
             val parts = parts(context, r.id)
+            val from = if (r.outgoing) "" else address(context, r.id, false)
             JSONObject()
                 .put("id", -r.id)
-                .put("address", if (r.outgoing) "" else address(context, r.id, false))
+                .put("address", from)
+                .put("name", Contacts.nameFor(context, from)) // shown above the bubble in group threads
                 .put("body", parts.text)
                 .put("date", r.date)
                 .put("outgoing", r.outgoing)
@@ -73,11 +76,53 @@ object Mms {
                 .put("attachments", parts.attachments)
         }
 
+    /** The highest MMS row id right now (0 if none), the starting point for [newIncoming]. */
+    fun latestId(context: Context): Long = runCatching {
+        context.contentResolver.query(MMS_URI, arrayOf(Telephony.Mms._ID), null, null, "${Telephony.Mms._ID} DESC")
+            ?.use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
+    }.getOrNull() ?: 0L
+
+    /** A downloaded incoming MMS, ready to push to the Mac as `sms-received`. */
+    class Incoming(val id: Long, val threadId: Long, val date: Long, val address: String, val text: String, val attachments: JSONArray)
+
+    /**
+     * Downloaded incoming MMS with a row id above [afterId], oldest first, and the id to resume from next time.
+     * Stops at a message whose parts aren't written yet (the provider inserts them after the row), so it is
+     * picked up on the next change instead of being pushed empty — unless it is over two minutes old.
+     */
+    fun newIncoming(context: Context, afterId: Long): Pair<List<Incoming>, Long> {
+        val out = ArrayList<Incoming>()
+        var resume = afterId
+        runCatching {
+            context.contentResolver.query(
+                MMS_URI,
+                arrayOf(Telephony.Mms._ID, Telephony.Mms.THREAD_ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.MESSAGE_TYPE),
+                "${Telephony.Mms._ID} > ?", arrayOf(afterId.toString()), "${Telephony.Mms._ID} ASC"
+            )?.use { c ->
+                while (c.moveToNext() && out.size < 20) {
+                    val id = c.getLong(0)
+                    val incoming = c.getInt(3) == Telephony.Mms.MESSAGE_BOX_INBOX && c.getInt(4) == TYPE_RETRIEVE_CONF
+                    if (!incoming) { resume = id; continue } // sent, draft, or a not-yet-downloaded notice
+                    val date = c.getLong(2) * 1000
+                    val p = parts(context, id)
+                    if (p.text.isBlank() && p.attachments.length() == 0 && System.currentTimeMillis() - date < 120_000) break
+                    out += Incoming(id, c.getLong(1), date, address(context, id, false), p.text, p.attachments)
+                    resume = id
+                }
+            }
+        }
+        return out to resume
+    }
+
     /** A short preview for the thread list ("Photo", or the message's text). */
     fun snippet(context: Context, row: Row): String {
         val p = parts(context, row.id)
-        if (p.text.isNotBlank()) return p.text.take(140)
-        val first = p.attachments.optJSONObject(0)?.optString("mime") ?: return "MMS"
+        return snippet(p.text, p.attachments)
+    }
+
+    fun snippet(text: String, attachments: JSONArray): String {
+        if (text.isNotBlank()) return text.take(140)
+        val first = attachments.optJSONObject(0)?.optString("mime") ?: return "MMS"
         return when {
             first.startsWith("image/") -> "📷 Photo"
             first.startsWith("video/") -> "🎬 Video"

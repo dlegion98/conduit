@@ -103,7 +103,20 @@ class NotificationMirror : NotificationListenerService() {
             put("actions", actions)
             // The Mac caches icons per app, so each icon crosses the network once per connection.
             if (iconsSent.add(sbn.packageName)) iconFor(sbn.packageName)?.let { put("icon", it) }
+            senderPhoto(n)?.let { put("photo", it) }
         }
+    }
+
+    /**
+     * For message notifications, the sender's picture (the large icon messaging apps set to the contact photo),
+     * so the Mac banner shows who wrote instead of the app icon. 96 px, only for message notifications.
+     */
+    private fun senderPhoto(n: Notification): String? {
+        val messaging = n.category == Notification.CATEGORY_MESSAGE || n.extras.containsKey(Notification.EXTRA_MESSAGES)
+        if (!messaging) return null
+        val icon = n.getLargeIcon() ?: return null
+        val drawable = runCatching { icon.loadDrawable(this) }.getOrNull() ?: return null
+        return encodePng(drawable, 96)
     }
 
     /** Messaging apps put the latest messages in EXTRA_MESSAGES; prefer the last few lines. */

@@ -15,4 +15,7 @@
     <string name="widget_mirror_short">Mirror</string>
     <string name="widget_find">Play a sound on the Mac</string>
     <string name="widget_find_short">Find Mac</string>
+    <string name="widget_clip_name">Send clipboard</string>
+    <string name="widget_clip_label">To Mac</string>
+    <string name="widget_clip_description">One tap sends what you copied on the phone to your Mac.</string>
 </resources>

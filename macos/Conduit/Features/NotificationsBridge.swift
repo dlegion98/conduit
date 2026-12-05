@@ -57,7 +57,14 @@ final class NotificationsBridge: NSObject, UNUserNotificationCenterDelegate {
         content.sound = .default
         content.userInfo = ["key": n.id]
         content.categoryIdentifier = category(for: n.actions)
-        if let icon = n.icon, let png = icon.pngData() {
+        if let photo = n.photo, let png = photo.pngData() {
+            // A fresh file per banner: Notification Center moves attachment files into its own store.
+            let url = iconDir.appendingPathComponent("photo-\(UUID().uuidString).png")
+            if (try? png.write(to: url)) != nil,
+               let att = try? UNNotificationAttachment(identifier: "photo", url: url, options: [UNNotificationAttachmentOptionsThumbnailHiddenKey: false]) {
+                content.attachments = [att]
+            }
+        } else if let icon = n.icon, let png = icon.pngData() {
             let url = iconDir.appendingPathComponent("\(n.pkg.replacingOccurrences(of: "/", with: "_")).png")
             if (try? png.write(to: url)) != nil,
                let att = try? UNNotificationAttachment(identifier: "icon", url: url, options: [UNNotificationAttachmentOptionsThumbnailHiddenKey: false]) {

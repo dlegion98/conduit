@@ -98,7 +98,10 @@ class ScreenshotTest {
     fun homeBook() = shot("13-home-book", connected, fold = book)
 
     // Home-screen widget (RemoteViews), drawn on a plain "wallpaper" at 3x2 cells.
-    private fun widgetShot(name: String, state: LinkState, dark: Boolean) {
+    private fun widgetShot(
+        name: String, state: LinkState, dark: Boolean, widthDp: Int = 300, heightDp: Int = 150,
+        views: (android.content.Context) -> android.widget.RemoteViews = { LinkWidget.views(it, LinkWidget.Model.of(state)) },
+    ) {
         val base = compose.activity
         val config = android.content.res.Configuration(base.resources.configuration).apply {
             uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
@@ -108,9 +111,9 @@ class ScreenshotTest {
         var bmp: Bitmap? = null
         compose.runOnUiThread {
             val d = ctx.resources.displayMetrics.density
-            val w = (300 * d).toInt(); val h = (150 * d).toInt(); val pad = (24 * d).toInt()
+            val w = (widthDp * d).toInt(); val h = (heightDp * d).toInt(); val pad = (24 * d).toInt()
             val host = android.widget.FrameLayout(ctx)
-            val v = LinkWidget.views(ctx, LinkWidget.Model.of(state)).apply(ctx, host)
+            val v = views(ctx).apply(ctx, host)
             v.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY),
                 android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY))
             v.layout(0, 0, w, h)
@@ -133,4 +136,15 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
     fun widgetOffline() = widgetShot("16-widget-offline", connected.copy(connected = false, detail = "Waiting for Wi-Fi"), dark = true)
+
+    // 1x1 "Send clipboard" widget.
+    @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    fun clipWidgetConnected() = widgetShot("17-clip-widget", connected, dark = true, widthDp = 72, heightDp = 72) {
+        dev.conduit.feature.ClipWidget.views(it, connected = true)
+    }
+
+    @Test @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    fun clipWidgetOfflineLight() = widgetShot("18-clip-widget-offline-light", connected, dark = false, widthDp = 72, heightDp = 72) {
+        dev.conduit.feature.ClipWidget.views(it, connected = false)
+    }
 }

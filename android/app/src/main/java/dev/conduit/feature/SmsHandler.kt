@@ -26,7 +26,9 @@ import kotlinx.coroutines.launch
 object SmsHandler {
     private const val ACTION_SENT = "dev.conduit.SMS_SENT"
     private var lastSeenDate = 0L
+    private var lastMmsId = 0L
     private var observer: ContentObserver? = null
+    private var mmsObserver: ContentObserver? = null
 
     private val sentReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -54,12 +56,48 @@ object SmsHandler {
                 pending = Runnable { LinkManager.scope.launch { checkNew(context) } }.also { handler.postDelayed(it, 600) }
             }
         }.also { context.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, it) }
+        // Picture messages and group texts live in the MMS table. Same idea: the provider tells us when it
+        // changes (no polling), and a short debounce lets the message's parts land before we read it.
+        lastMmsId = Mms.latestId(context)
+        var pendingMms: Runnable? = null
+        mmsObserver = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                pendingMms?.let(handler::removeCallbacks)
+                pendingMms = Runnable { LinkManager.scope.launch { checkNewMms(context) } }.also { handler.postDelayed(it, 1500) }
+            }
+        }.also {
+            context.contentResolver.registerContentObserver(Telephony.Mms.CONTENT_URI, true, it)
+            // Some providers only announce the combined conversation URI; a changed SMS just costs one cheap id query.
+            context.contentResolver.registerContentObserver(Telephony.MmsSms.CONTENT_URI, true, it)
+        }
+    }
+
+    /** Pushes newly downloaded incoming MMS as `sms-received`, with `mms`, `id` and `attachments` so the Mac can show the picture. */
+    @Synchronized
+    private fun checkNewMms(context: Context) {
+        val (fresh, resume) = Mms.newIncoming(context, lastMmsId)
+        lastMmsId = maxOf(lastMmsId, resume)
+        for (m in fresh) {
+            LinkManager.send("sms-received") {
+                put("threadId", m.threadId)
+                put("address", m.address)
+                put("name", Contacts.nameFor(context, m.address))
+                put("body", m.text)
+                put("date", m.date)
+                put("id", -m.id)
+                put("mms", true)
+                put("attachments", m.attachments)
+                put("snippet", Mms.snippet(m.text, m.attachments))
+            }
+        }
     }
 
     fun unregister(context: Context) {
         runCatching { context.unregisterReceiver(sentReceiver) }
         observer?.let { context.contentResolver.unregisterContentObserver(it) }
         observer = null
+        mmsObserver?.let { context.contentResolver.unregisterContentObserver(it) }
+        mmsObserver = null
     }
 
     /**

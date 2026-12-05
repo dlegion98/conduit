@@ -55,14 +55,14 @@ closes.
 |---|---|
 | `hello` | `deviceName, model, appVersion` |
 | `status` | `battery` (0-100), `charging` |
-| `notification` | `key, pkg, app, title, text, time, icon?` (b64 PNG), `actions:[{index,title,reply}]` |
+| `notification` | `key, pkg, app, title, text, time, icon?` (b64 PNG), `actions:[{index,title,reply}]`, `photo?` (b64 96 px PNG: the sender's picture on message notifications; older Macs ignore it) |
 | `notification-removed` | `key` |
 | `clipboard` | `text?` · `image?` (b64 PNG) · `quiet?` (true for ⌘C/⌘X in the mirror window: the Mac skips the banner) |
 | `sms-threads` | `threads:[{threadId,address,name,snippet,date,read}]` |
-| `sms-messages` | `threadId, messages:[{id,address,body,date,outgoing,mms?,attachments?}]` — MMS entries have a negative `id`, `mms: true`, their text in `body` and `attachments:[{part, mime, name}]` for the other parts. Threads whose newest message is an MMS appear in `sms-threads` too. |
+| `sms-messages` | `threadId, messages:[{id,address,body,date,outgoing,mms?,attachments?}]` — MMS entries have a negative `id`, `mms: true`, their text in `body` and `attachments:[{part, mime, name}]` for the other parts, plus `name` (the sender's contact name) on incoming MMS so group threads can label each sender. Threads whose newest message is an MMS appear in `sms-threads` too. |
 | `mms-image` | `part, image` (b64 JPEG, ≤ 1600 px; `""` if it couldn't be read) — reply to the Mac's request |
 | `contacts` | `query, results:[{name, number, label}]` (≤ 12) — reply to `contacts-search` |
-| `sms-received` | `threadId, address, name, body, date` |
+| `sms-received` | `threadId, address, name, body, date` · for a new picture/group message also `mms: true, id` (negative, as in `sms-messages`), `attachments`, `snippet` ("📷 Photo" when there's no text). Older Macs show just the text. |
 | `sms-sent` | `address, ok, error?` |
 | `call` | `state` (`ringing`/`offhook`/`idle`), `number, name` |
 | `media` | `active, app, title, artist, album, playing, positionMs, durationMs, art?` (b64 JPEG) |

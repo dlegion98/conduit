@@ -12,6 +12,8 @@ struct PhoneNotification: Identifiable, Equatable {
     let time: Date
     let actions: [Action]
     var icon: NSImage?
+    /// The sender's picture for message notifications (newer phones), shown on the banner instead of the app icon.
+    var photo: NSImage? = nil
 }
 
 struct SmsThread: Identifiable, Equatable {
@@ -33,6 +35,27 @@ struct SmsMessage: Identifiable, Equatable {
     var pending = false
     /// MMS parts other than text (pictures, videos, contact cards…).
     var attachments: [MmsAttachment] = []
+    /// Who sent an incoming message (number and contact name), shown above bubbles in group threads.
+    var sender = ""
+    var senderName = ""
+    var senderLabel: String { senderName.isEmpty ? sender : senderName }
+
+    static func attachments(_ list: [[String: Any]]) -> [MmsAttachment] {
+        list.map { MmsAttachment(part: $0.int64("part"), mime: $0.str("mime"), name: $0.str("name")) }
+    }
+}
+
+/// The last 9 digits of a phone number, so "+44 7700 900123" and "07700900123" compare equal.
+func phoneKey(_ address: String) -> String {
+    let digits = address.filter(\.isNumber)
+    return digits.isEmpty ? address.lowercased() : String(digits.suffix(9))
+}
+
+extension Array where Element == SmsMessage {
+    /// A group conversation: incoming messages from more than one number (only MMS carry a sender per message).
+    var isGroup: Bool {
+        Set(filter { !$0.outgoing && !$0.sender.isEmpty }.map { phoneKey($0.sender) }).count > 1
+    }
 }
 
 struct MmsAttachment: Identifiable, Equatable {
@@ -236,7 +259,8 @@ final class AppModel: ObservableObject {
                 title: msg.str("title"), text: msg.str("text"),
                 time: Date(timeIntervalSince1970: msg.double("time") / 1000),
                 actions: msg.array("actions").map { .init(index: $0.int("index"), title: $0.str("title"), reply: $0.bool("reply")) },
-                icon: NSImage.fromBase64(msg.str("icon")) ?? iconCache[msg.str("pkg")]
+                icon: NSImage.fromBase64(msg.str("icon")) ?? iconCache[msg.str("pkg")],
+                photo: NSImage.fromBase64(msg.str("photo"))
             )
             if let icon = n.icon { iconCache[n.pkg] = icon } // the phone sends each app's icon once
             seenApps[n.pkg] = n.app
@@ -274,7 +298,8 @@ final class AppModel: ObservableObject {
             messages[tid] = msg.array("messages").map {
                 SmsMessage(id: String($0.int64("id")), body: $0.str("body"),
                            date: Date(timeIntervalSince1970: $0.double("date") / 1000), outgoing: $0.bool("outgoing"),
-                           attachments: $0.array("attachments").map { a in MmsAttachment(part: a.int64("part"), mime: a.str("mime"), name: a.str("name")) })
+                           attachments: SmsMessage.attachments($0.array("attachments")),
+                           sender: $0.bool("outgoing") ? "" : $0.str("address"), senderName: $0.str("name"))
             }
         case "mms-image":
             let part = msg.int64("part")
@@ -286,16 +311,22 @@ final class AppModel: ObservableObject {
         case "sms-received":
             let tid = msg.int64("threadId")
             let date = Date(timeIntervalSince1970: msg.double("date") / 1000)
+            // Picture messages (`mms: true`) carry their id, attachments and a ready-made preview ("📷 Photo").
+            let snippet = msg.str("snippet").isEmpty ? msg.str("body") : msg.str("snippet")
+            let id = msg.int64("id")
             if let i = threads.firstIndex(where: { $0.threadId == tid }) {
-                threads[i].snippet = msg.str("body"); threads[i].date = date; threads[i].read = false
+                threads[i].snippet = snippet; threads[i].date = date; threads[i].read = false
                 let t = threads.remove(at: i); threads.insert(t, at: 0)
             } else {
                 threads.insert(SmsThread(threadId: tid, address: msg.str("address"), name: msg.str("name"),
-                                         snippet: msg.str("body"), date: date, read: false), at: 0)
+                                         snippet: snippet, date: date, read: false), at: 0)
                 requestContactPhotos()
             }
-            if messages[tid] != nil {
-                messages[tid]?.append(SmsMessage(id: UUID().uuidString, body: msg.str("body"), date: date, outgoing: false))
+            if let list = messages[tid], id == 0 || !list.contains(where: { $0.id == String(id) }) {
+                let m = SmsMessage(id: id == 0 ? UUID().uuidString : String(id), body: msg.str("body"), date: date, outgoing: false,
+                                   attachments: SmsMessage.attachments(msg.array("attachments")),
+                                   sender: msg.str("address"), senderName: msg.str("name"))
+                messages[tid] = list + [m]
             }
         case "sms-sent":
             if !msg.bool("ok") { lastError = msg.str("error").isEmpty ? "Message not sent" : msg.str("error") }

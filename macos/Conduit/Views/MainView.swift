@@ -146,6 +146,18 @@ struct ConversationView: View {
     @EnvironmentObject var model: AppModel
     @State private var draft = ""
 
+    private var list: [SmsMessage] { model.messages[thread.threadId] ?? [] }
+    private var isGroup: Bool { list.isGroup }
+
+    /// In a group, the sender's name goes above the first of each run of their messages.
+    private func showsSender(at i: Int) -> Bool {
+        let all = list
+        guard isGroup, i < all.count else { return false }
+        let m = all[i]
+        if m.outgoing || m.senderLabel.isEmpty { return false }
+        return i == 0 || all[i - 1].outgoing || phoneKey(all[i - 1].sender) != phoneKey(m.sender)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack {
@@ -162,8 +174,8 @@ struct ConversationView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 6) {
-                        ForEach(model.messages[thread.threadId] ?? []) { m in
-                            Bubble(message: m).id(m.id)
+                        ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
+                            Bubble(message: m, showSender: showsSender(at: i)).id(m.id)
                         }
                     }
                     .padding(12)
@@ -176,8 +188,16 @@ struct ConversationView: View {
                 }
             }
             Divider()
+            if isGroup {
+                // Sending is SMS to one number; a group reply would silently become a private text.
+                Label("Replies from the Mac go to \(thread.displayName) only. Reply to the whole group on your phone.",
+                      systemImage: "person.2")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.top, 8)
+            }
             HStack {
-                TextField("Text message", text: $draft, axis: .vertical)
+                TextField(isGroup ? "Text \(thread.displayName) only" : "Text message", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .lineLimit(1...5)
                     .onSubmit(send)
@@ -229,10 +249,15 @@ struct ContactAvatar: View {
 
 private struct Bubble: View {
     let message: SmsMessage
+    var showSender = false
     var body: some View {
         HStack {
             if message.outgoing { Spacer(minLength: 60) }
             VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 4) {
+                if showSender {
+                    Text(message.senderLabel).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.leading, 6).padding(.top, 4)
+                }
                 ForEach(message.attachments) { a in
                     if a.isImage { MmsImageView(part: a.part) } else { AttachmentChip(attachment: a, outgoing: message.outgoing) }
                 }
