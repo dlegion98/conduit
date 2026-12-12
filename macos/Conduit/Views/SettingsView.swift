@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("cameraFacing") private var cameraFacing = "back"
     @AppStorage("autoUpdateCheck") private var autoUpdate = true
     @AppStorage("hotkeysEnabled") private var hotkeys = true
+    @AppStorage(NotificationHistoryStore.settingKey) private var keepHistory = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var accessibility = InputInjector.shared.hasAccess
 
@@ -85,6 +86,12 @@ struct SettingsView: View {
             .tabItem { Label("Camera", systemImage: "web.camera") }
 
             Form {
+                Section("History") {
+                    Toggle("Keep notification history after Conduit quits", isOn: $keepHistory)
+                        .onChange(of: keepHistory) { _, on in model.setKeepHistory(on) }
+                    Text("Off: the History list is cleared when Conduit quits. On: the last 500 notifications, including message previews, are saved on this Mac (readable only by your account). Turning this off deletes them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Show notifications from") {
                     if model.seenApps.isEmpty {
                         Text("Apps appear here once they've sent a notification.").foregroundStyle(.secondary)

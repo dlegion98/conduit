@@ -33,6 +33,11 @@ struct SmsMessage: Identifiable, Equatable {
     let date: Date
     let outgoing: Bool
     var pending = false
+    /// A text sent from the Mac that the phone couldn't send (shown with a Retry button until it's resent).
+    var failed = false
+    var error = ""
+    /// The number a text sent from the Mac went to, so the phone's `sms-sent` can be matched to its bubble.
+    var to = ""
     /// MMS parts other than text (pictures, videos, contact cards…).
     var attachments: [MmsAttachment] = []
     /// Who sent an incoming message (number and contact name), shown above bubbles in group threads.
@@ -141,7 +146,8 @@ final class AppModel: ObservableObject {
     @Published var mutedApps: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "mutedApps") ?? [])
     @Published var seenApps: [String: String] = [:] // pkg -> label
     /// Every notification seen this session, including ones since cleared (newest first, capped).
-    @Published var notificationHistory: [PhoneNotification] = []
+    @Published var notificationHistory: [PhoneNotification] = [] { didSet { scheduleHistorySave() } }
+    private var historySave: DispatchWorkItem?
     @Published var clipboardHistory: [ClipItem] = []
     @Published var contactPhotos: [String: NSImage] = [:] // phone number -> photo
     private var photosRequested: Set<String> = []
@@ -178,6 +184,8 @@ final class AppModel: ObservableObject {
         NotificationsBridge.shared.setUp()
         ClipboardSync.shared.start()
         MacStatus.shared.start()
+        MacNowPlaying.shared.start()
+        loadSavedHistory()
         // The phone sends a keepalive every 90 s (3 min in Battery Saver). The Mac never pings on its own,
         // so the phone's radio isn't woken from this end; it only drops links that have gone quiet.
         watchdog = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -223,6 +231,7 @@ final class AppModel: ObservableObject {
             self.connected = false
             self.call = CallInfo()
             NotificationsBridge.shared.clearCall()
+            MacNowPlaying.shared.setWatching(false)
         }
         peer.send(type: "hello", ["deviceName": Pairing.shared.macName])
         MacStatus.shared.sendNow()
@@ -295,12 +304,15 @@ final class AppModel: ObservableObject {
             }
         case "sms-messages":
             let tid = msg.int64("threadId")
-            messages[tid] = msg.array("messages").map {
+            // Texts from the Mac that are still on their way, or that failed, aren't on the phone yet: keep them.
+            let local = (messages[tid] ?? []).filter { $0.pending || $0.failed }
+            let fetched = msg.array("messages").map {
                 SmsMessage(id: String($0.int64("id")), body: $0.str("body"),
                            date: Date(timeIntervalSince1970: $0.double("date") / 1000), outgoing: $0.bool("outgoing"),
                            attachments: SmsMessage.attachments($0.array("attachments")),
                            sender: $0.bool("outgoing") ? "" : $0.str("address"), senderName: $0.str("name"))
             }
+            messages[tid] = local.isEmpty ? fetched : (fetched + local).sorted { $0.date < $1.date }
         case "mms-image":
             let part = msg.int64("part")
             if let image = NSImage.fromBase64(msg.str("image")) { mmsImages[part] = image } else { mmsFailed.insert(part) }
@@ -329,11 +341,22 @@ final class AppModel: ObservableObject {
                 messages[tid] = list + [m]
             }
         case "sms-sent":
-            if !msg.bool("ok") { lastError = msg.str("error").isEmpty ? "Message not sent" : msg.str("error") }
-            send("sms-list-threads")
-            if let t = threads.first(where: { $0.address == msg.str("address") }) {
-                send("sms-list-messages", ["threadId": t.threadId])
+            // The phone may write the number differently from how it was typed ("07700…" vs "+447700…").
+            let key = phoneKey(msg.str("address"))
+            let tid = messages.first(where: { entry in entry.value.contains { m in m.pending && phoneKey(m.to) == key } })?.key
+                ?? threads.first(where: { phoneKey($0.address) == key })?.threadId
+            let ok = msg.bool("ok")
+            if let tid, var list = messages[tid], let i = list.firstIndex(where: { $0.pending && phoneKey($0.to) == key }) {
+                list[i].pending = false
+                if !ok { list[i].failed = true; list[i].error = msg.str("error").isEmpty ? "Not sent" : msg.str("error") }
+                messages[tid] = list
             }
+            if !ok {
+                lastError = msg.str("error").isEmpty ? "Message not sent" : msg.str("error")
+                break
+            }
+            send("sms-list-threads")
+            if let tid { send("sms-list-messages", ["threadId": tid]) }
         case "call":
             let previous = call
             call = CallInfo(state: msg.str("state"), number: msg.str("number"), name: msg.str("name"))
@@ -362,6 +385,8 @@ final class AppModel: ObservableObject {
             ringing = msg.bool("ringing")
         case "ring":
             MacFinder.shared.set(msg.bool("on"))
+        case "mac-media-watch":
+            MacNowPlaying.shared.setWatching(msg.bool("on"))
         case "error":
             lastError = msg.str("message")
             NotificationsBridge.shared.postInfo(title: "Conduit", body: msg.str("message"))
@@ -379,9 +404,24 @@ final class AppModel: ObservableObject {
 
     func sendSms(to address: String, body: String, threadId: Int64?) {
         send("sms-send", ["address": address, "body": body])
-        if let tid = threadId {
-            messages[tid, default: []].append(SmsMessage(id: UUID().uuidString, body: body, date: Date(), outgoing: true, pending: true))
+        guard let tid = threadId else { return }
+        let id = UUID().uuidString
+        messages[tid, default: []].append(SmsMessage(id: id, body: body, date: Date(), outgoing: true, pending: true, to: address))
+        // The phone confirms every send (`sms-sent`). If that never comes (the link dropped), say so
+        // instead of leaving a faded bubble that looks like it might still go.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
+            guard let self, var list = self.messages[tid], let i = list.firstIndex(where: { $0.id == id && $0.pending }) else { return }
+            list[i].pending = false
+            list[i].failed = true
+            list[i].error = "No answer from the phone"
+            self.messages[tid] = list
         }
+    }
+
+    /// Sends a failed text again from its bubble.
+    func retrySms(_ message: SmsMessage, threadId: Int64) {
+        messages[threadId]?.removeAll { $0.id == message.id }
+        sendSms(to: message.to, body: message.body, threadId: threadId)
     }
 
     func ring(_ on: Bool) { send("ring", ["on": on]) }
@@ -450,6 +490,44 @@ final class AppModel: ObservableObject {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard connected, !q.isEmpty else { contactMatches = ("", []); return }
         send("contacts-search", ["query": q])
+    }
+
+    // MARK: Notification history on disk (opt-in)
+
+    private func loadSavedHistory() {
+        let saved = NotificationHistoryStore.load()
+        guard !saved.isEmpty else { return }
+        for n in saved {
+            if let icon = n.icon, iconCache[n.pkg] == nil { iconCache[n.pkg] = icon }
+            if seenApps[n.pkg] == nil { seenApps[n.pkg] = n.app }
+        }
+        notificationHistory = saved
+    }
+
+    /// Saves a few seconds after the last change, so a burst of notifications is one write.
+    private func scheduleHistorySave() {
+        guard NotificationHistoryStore.enabled else { return }
+        historySave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            NotificationHistoryStore.save(self.notificationHistory)
+        }
+        historySave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    /// The Settings switch: on saves the current history now, off deletes the file.
+    func setKeepHistory(_ on: Bool) {
+        historySave?.cancel()
+        if on { NotificationHistoryStore.save(notificationHistory) } else { NotificationHistoryStore.erase() }
+    }
+
+    /// On quit: write any pending change before the app goes away.
+    func saveHistoryNow() {
+        guard historySave != nil else { return }
+        historySave?.cancel()
+        historySave = nil
+        NotificationHistoryStore.save(notificationHistory, now: true)
     }
 
     // MARK: Clipboard history

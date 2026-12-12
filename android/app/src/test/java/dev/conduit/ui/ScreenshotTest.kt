@@ -35,8 +35,12 @@ class ScreenshotTest {
         ActivityItem(ActivityItem.Kind.CONNECTED, "Connected to MacBook Pro"),
     )
 
-    private fun shot(name: String, state: LinkState, tab: Int = 0, dark: Boolean = true, fold: FoldInfo = FoldInfo()) {
+    private fun shot(
+        name: String, state: LinkState, tab: Int = 0, dark: Boolean = true, fold: FoldInfo = FoldInfo(),
+        macMedia: dev.conduit.net.MacMedia? = null,
+    ) {
         LinkManager.previewState(state, activity)
+        LinkManager.previewMacMedia(macMedia)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ConduitTheme(dark = dark) {
@@ -80,6 +84,17 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "w880dp-h800dp-xhdpi")
     fun remoteUnfolded() = shot("9-remote-unfolded", connected, tab = 1)
+
+    // Remote with a song playing on the Mac (Music), unfolded and in book posture.
+    private val macSong = dev.conduit.net.MacMedia(
+        active = true, app = "Music", title = "Midnight City", artist = "M83", album = "Hurry Up, We're Dreaming", playing = true, durationMs = 243_000,
+    )
+
+    @Test @Config(qualifiers = "w880dp-h800dp-xhdpi")
+    fun remoteMacPlaying() = shot("19-remote-mac-playing", connected, tab = 1, macMedia = macSong)
+
+    @Test @Config(qualifiers = "w880dp-h800dp-xhdpi")
+    fun remoteMacPausedLight() = shot("20-remote-mac-paused-light", connected, tab = 1, dark = false, macMedia = macSong.copy(playing = false, app = "Spotify"))
 
     // Fold 7 inner screen half-folded. xhdpi: 880dp x 800dp = 1760 x 1600 px.
     private val tabletop = FoldInfo(Posture.Tabletop, android.graphics.Rect(0, 800, 1760, 800))

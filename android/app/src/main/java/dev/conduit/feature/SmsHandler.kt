@@ -36,9 +36,19 @@ object SmsHandler {
             LinkManager.send("sms-sent") {
                 put("address", intent.getStringExtra("address") ?: "")
                 put("ok", ok)
-                if (!ok) put("error", "Send failed (code $resultCode)")
+                if (!ok) put("error", sendError(resultCode))
             }
         }
+    }
+
+    /** A short reason the Mac can show under the failed bubble. */
+    private fun sendError(code: Int): String = when (code) {
+        SmsManager.RESULT_ERROR_RADIO_OFF -> "Not sent: the phone is in airplane mode"
+        SmsManager.RESULT_ERROR_NO_SERVICE -> "Not sent: no mobile signal"
+        SmsManager.RESULT_ERROR_NULL_PDU, SmsManager.RESULT_INVALID_SMS_FORMAT -> "Not sent: the phone couldn't encode this text"
+        SmsManager.RESULT_ERROR_LIMIT_EXCEEDED -> "Not sent: too many texts in a row, try again shortly"
+        SmsManager.RESULT_INVALID_ARGUMENTS, SmsManager.RESULT_ERROR_FDN_CHECK_FAILURE -> "Not sent: check the number"
+        else -> "Not sent (error $code)"
     }
 
     private fun allowed(context: Context, perm: String) =

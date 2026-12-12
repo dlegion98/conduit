@@ -54,6 +54,17 @@ data class LinkState(
     val macRinging: Boolean = false,
 )
 
+/** What's playing in Music or Spotify on the Mac. Sent only while the Remote's media panel is on screen. */
+data class MacMedia(
+    val active: Boolean,
+    val app: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    val playing: Boolean = false,
+    val durationMs: Long = 0,
+)
+
 /** One line in the shared activity feed ("Sent photo.jpg to Mac", "Link from Mac"…). */
 data class ActivityItem(val kind: Kind, val text: String, val time: Long = System.currentTimeMillis()) {
     enum class Kind { CONNECTED, DISCONNECTED, FILE_OUT, FILE_IN, CLIPBOARD_OUT, CLIPBOARD_IN, LINK_OUT, LINK_IN, MIRROR, CAMERA, RING, ERROR }
@@ -77,6 +88,10 @@ object LinkManager {
 
     private val _state = MutableStateFlow(LinkState())
     val state: StateFlow<LinkState> = _state
+
+    private val _macMedia = MutableStateFlow<MacMedia?>(null)
+    /** Null until the Mac has said what it's playing (older Macs never do). */
+    val macMedia: StateFlow<MacMedia?> = _macMedia
 
     private val _activity = MutableStateFlow<List<ActivityItem>>(emptyList())
     val activity: StateFlow<List<ActivityItem>> = _activity
@@ -161,6 +176,17 @@ object LinkManager {
     fun previewState(state: LinkState, activity: List<ActivityItem> = emptyList()) {
         _state.value = state
         _activity.value = activity
+    }
+
+    /** For screenshot tests and previews only. */
+    fun previewMacMedia(media: MacMedia?) { _macMedia.value = media }
+
+    /**
+     * Asks the Mac to push what it's playing while the media panel is visible, and to stop afterwards.
+     * The Mac never sends track changes otherwise, so a phone in a pocket isn't woken by them.
+     */
+    fun watchMacMedia(on: Boolean) {
+        send("mac-media-watch") { put("on", on) }
     }
 
     fun setMirroring(on: Boolean) {
@@ -315,6 +341,7 @@ object LinkManager {
     }
 
     private fun onDisconnected() {
+        _macMedia.value = null
         MirrorService.stop(context)
         CameraService.stop(context)
     }
@@ -347,6 +374,15 @@ object LinkManager {
             "camera-start" -> Launcher.startCamera(context, msg)
             "camera-stop" -> CameraService.stop(context)
             "input" -> RemoteControlService.handle(msg)
+            "mac-media" -> _macMedia.value = MacMedia(
+                active = msg.optBoolean("active"),
+                app = msg.optString("app"),
+                title = msg.optString("title"),
+                artist = msg.optString("artist"),
+                album = msg.optString("album"),
+                playing = msg.optBoolean("playing"),
+                durationMs = msg.optLong("durationMs"),
+            )
             else -> Log.d(TAG, "unknown message ${msg.optString("type")}")
         }
     }

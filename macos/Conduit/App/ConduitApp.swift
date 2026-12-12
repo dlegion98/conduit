@@ -56,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        AppModel.shared.saveHistoryNow()
+    }
+
     /// Dropping files on the Dock/app icon sends them to the phone.
     func application(_ application: NSApplication, open urls: [URL]) {
         FileTransfer.shared.send(urls.filter { $0.isFileURL })

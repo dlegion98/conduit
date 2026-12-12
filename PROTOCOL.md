@@ -71,6 +71,7 @@ closes.
 | `ring-state` | `ringing` |
 | `contact-photos` | `photos:[{address, photo}]` (b64 96 px JPEG, `""` = no photo) — reply to the Mac's request |
 | `error` | `feature, message` |
+| `mac-media-watch` | `on` — sent when the Remote's media panel appears (`true`) and disappears (`false`). While on, the Mac pushes `mac-media`; it stops when the panel closes or the link drops. Older Macs ignore it. |
 | `ping` / `pong` | — |
 
 ### Mac → Phone
@@ -91,6 +92,7 @@ closes.
 | `call-action` | `action` (`answer`/`decline`) |
 | `call-dial` | `number` |
 | `media-control` | `action` (`toggle`,`play`,`pause`,`next`,`previous`) |
+| `mac-media` | `active, app` (`Music`/`Spotify`), `title, artist, album, playing, durationMs` — what's playing on the Mac. Only sent while the phone has asked with `mac-media-watch` (right away, then on each change), so it never wakes a phone in a pocket. Older phones ignore it. |
 | `open-url` | `url` |
 | `file-offer` | `id, name, size` |
 | `ring` | `on` |

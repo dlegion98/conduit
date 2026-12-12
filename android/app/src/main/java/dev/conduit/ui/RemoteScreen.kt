@@ -18,9 +18,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import dev.conduit.net.LinkManager
+import dev.conduit.net.MacMedia
 import dev.conduit.ui.theme.Conduit
 
 private fun key(k: String) { LinkManager.send("mac-input") { put("kind", "key"); put("key", k) } }
@@ -170,12 +175,23 @@ private fun KeysPanel() {
 
 @Composable
 private fun MediaPanel() {
+    val connected = LinkManager.state.collectAsStateWithLifecycle().value.connected
+    val nowPlaying by LinkManager.macMedia.collectAsStateWithLifecycle()
+    // Ask the Mac for what it's playing only while this panel is actually on screen.
+    val visible = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
+    DisposableEffect(visible, connected) {
+        val watching = visible && connected
+        if (watching) LinkManager.watchMacMedia(true)
+        onDispose { if (watching) LinkManager.watchMacMedia(false) }
+    }
     ConduitCard {
         Text("Media on your Mac", style = MaterialTheme.typography.titleMedium, color = Conduit.colors.text)
+        Spacer(Modifier.height(12.dp))
+        MacNowPlaying(nowPlaying)
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.Default.SkipPrevious) { media("previous") }
-            RoundButton(Icons.Default.PlayArrow, big = true) { media("playpause") }
+            RoundButton(if (nowPlaying?.active == true && nowPlaying?.playing == true) Icons.Default.Pause else Icons.Default.PlayArrow, big = true) { media("playpause") }
             RoundButton(Icons.Default.SkipNext) { media("next") }
         }
         Spacer(Modifier.height(14.dp))
@@ -196,6 +212,30 @@ private fun MediaPanel() {
             }
             Button(onClick = { key("right") }, modifier = Modifier.weight(1.4f).height(64.dp), shape = MaterialTheme.shapes.medium) {
                 Text("Next"); Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+            }
+        }
+    }
+}
+
+/** The track playing in Music or Spotify on the Mac, or a hint when there's nothing to show. */
+@Composable
+private fun MacNowPlaying(media: MacMedia?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(52.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.MusicNote, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            if (media != null && media.active && media.title.isNotEmpty()) {
+                Text(media.title, style = MaterialTheme.typography.titleMedium, color = Conduit.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val detail = listOf(media.artist, media.app).filter { it.isNotEmpty() }.joinToString(" · ")
+                Text((if (media.playing) "" else "Paused · ") + detail, style = MaterialTheme.typography.bodyMedium,
+                    color = Conduit.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text("Nothing playing", style = MaterialTheme.typography.titleMedium, color = Conduit.colors.text)
+                Text("Songs from Music or Spotify on your Mac show up here", style = MaterialTheme.typography.bodyMedium, color = Conduit.colors.muted)
             }
         }
     }

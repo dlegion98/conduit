@@ -73,6 +73,8 @@ struct MessagesView: View {
     @State private var selected: Int64?
     @State private var search = ""
     @State private var composing = false
+    /// After sending to someone new, open their conversation as soon as the phone lists it.
+    @State private var openWhenReady: String?
 
     var filtered: [SmsThread] {
         search.isEmpty ? model.threads : model.threads.filter {
@@ -119,7 +121,7 @@ struct MessagesView: View {
 
             Group {
                 if composing {
-                    NewMessageView { composing = false }
+                    NewMessageView(cancel: { composing = false }, send: sendNew)
                 } else if let id = selected, let thread = model.threads.first(where: { $0.threadId == id }) {
                     ConversationView(thread: thread)
                 } else {
@@ -130,6 +132,12 @@ struct MessagesView: View {
         }
         .onAppear { if model.connected { model.send("sms-list-threads") } }
         .onChange(of: model.connected) { _, now in if now { model.send("sms-list-threads") } }
+        .onChange(of: model.threads) { _, threads in
+            if let key = openWhenReady, let t = threads.first(where: { phoneKey($0.address) == key }) {
+                openWhenReady = nil
+                selected = t.threadId
+            }
+        }
         .onChange(of: selected) { _, id in
             if let id { composing = false; model.markRead(id); model.send("sms-list-messages", ["threadId": id]) }
         }
@@ -138,6 +146,15 @@ struct MessagesView: View {
             if let id = selected, NSApp.isActive, model.threads.first(where: { $0.threadId == id })?.read == false { model.markRead(id) }
         }
         .navigationTitle("Messages")
+    }
+
+    /// Sends from New Message and shows the conversation, so you can see the text go (or fail).
+    private func sendNew(to: String, body: String) {
+        let key = phoneKey(to)
+        let existing = model.threads.first { phoneKey($0.address) == key }
+        model.sendSms(to: to, body: body, threadId: existing?.threadId)
+        composing = false
+        if let existing { selected = existing.threadId } else { openWhenReady = key }
     }
 }
 
@@ -175,7 +192,8 @@ struct ConversationView: View {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
-                            Bubble(message: m, showSender: showsSender(at: i)).id(m.id)
+                            Bubble(message: m, showSender: showsSender(at: i),
+                                   canRetry: model.connected, retry: { model.retrySms(m, threadId: thread.threadId) }).id(m.id)
                         }
                     }
                     .padding(12)
@@ -250,6 +268,8 @@ struct ContactAvatar: View {
 private struct Bubble: View {
     let message: SmsMessage
     var showSender = false
+    var canRetry = false
+    var retry: () -> Void = {}
     var body: some View {
         HStack {
             if message.outgoing { Spacer(minLength: 60) }
@@ -268,9 +288,18 @@ private struct Bubble: View {
                         .background(message.outgoing ? Color.accentColor : Color.secondary.opacity(0.18),
                                     in: RoundedRectangle(cornerRadius: 16))
                         .foregroundStyle(message.outgoing ? .white : .primary)
-                        .opacity(message.pending ? 0.6 : 1)
+                        .opacity(message.pending || message.failed ? 0.6 : 1)
                 }
-                Text(message.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
+                if message.failed {
+                    HStack(spacing: 6) {
+                        Label(message.error.isEmpty ? "Not sent" : message.error, systemImage: "exclamationmark.circle.fill")
+                            .foregroundStyle(.red)
+                        if canRetry { Button("Retry", action: retry).buttonStyle(.link) }
+                    }
+                    .font(.caption)
+                } else {
+                    Text(message.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
+                }
             }
             if !message.outgoing { Spacer(minLength: 60) }
         }
@@ -348,7 +377,8 @@ private struct NewMessageView: View {
     @State private var picked: ContactMatch?
     @State private var body_ = ""
     @State private var searchTask: DispatchWorkItem?
-    let done: () -> Void
+    let cancel: () -> Void
+    let send: (_ to: String, _ body: String) -> Void
 
     /// Suggestions for what's typed now (the phone answers each search; stale answers are ignored).
     private var suggestions: [ContactMatch] {
@@ -393,11 +423,8 @@ private struct NewMessageView: View {
             TextField("Message", text: $body_, axis: .vertical).lineLimit(3...8)
             HStack {
                 Spacer()
-                Button("Cancel", action: done)
-                Button("Send") {
-                    model.sendSms(to: to, body: body_, threadId: nil)
-                    done()
-                }
+                Button("Cancel", action: cancel)
+                Button("Send") { send(to.trimmingCharacters(in: .whitespaces), body_) }
                 .buttonStyle(.borderedProminent)
                 .disabled(to.isEmpty || body_.isEmpty || !to.contains(where: \.isNumber))
             }
@@ -479,7 +506,8 @@ struct NotificationsView: View {
 
     private var emptyText: String {
         if !search.isEmpty || app != nil { return "No matching notifications" }
-        return scope == .current ? "No notifications from your phone" : "Notifications you get this session appear here"
+        if scope == .current { return "No notifications from your phone" }
+        return NotificationHistoryStore.enabled ? "Notifications you get appear here" : "Notifications you get this session appear here"
     }
 }
 
