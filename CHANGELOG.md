@@ -2,6 +2,13 @@
 
 Newest first. Each release's build number is the commit count on `main`.
 
+## Week of 2026-12-12
+- **See what's playing on your Mac** from the phone: the Remote's media controls now show the song and artist playing in Music or Spotify on the Mac, and the play button shows whether it's playing or paused. It only updates while that screen is open, so it costs no battery in your pocket.
+- **Keep notification history** across restarts (optional): Settings → Notifications → History on the Mac. Off by default, because it saves notification text on the Mac; turning it off deletes it.
+- **Know when a text didn't go:** a text sent from the Mac that fails now says so under its bubble, with the reason (no signal, airplane mode…) and a **Retry** button, instead of staying faded.
+- **New Message opens the conversation** after you send, so you can see the text go through and keep chatting.
+- **Fix:** a text sent to a number written differently from the phone's copy (07700… vs +447700…) now shows up as sent in the open conversation without reopening it.
+
 ## Week of 2026-12-05
 - **Picture messages arrive live** on the Mac: a new photo or group text shows up in Messages (and in an open conversation) right away, instead of on the next refresh.
 - **Who said what in group texts:** each sender's name now appears above their messages in a group conversation.

@@ -22,7 +22,8 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
 - [x] Notification history search and per-app filters on the Mac. (2026-11-14)
 - [x] Clipboard history (last 20 items) in the Mac menu bar panel. (2026-11-14, in memory only)
 - [ ] Phone → Mac: share photos straight into a Mac app (drag out of the Files view).
-- [ ] Mac media now-playing → phone (control Mac music from the phone's Remote tab).
+- [x] Mac media now-playing → phone (control Mac music from the phone's Remote tab). (2026-12-12: Music and Spotify, from
+  their own change announcements; pushed only while the media panel is on screen. No artwork or progress yet.)
 - [x] Android home-screen widget: link status, plus quick buttons (send clipboard, mirror, find Mac). (2026-11-21)
 - [ ] Mac: "Do Not Disturb" sync (Focus on the Mac silences mirrored notifications).
 - [ ] Hotspot: one tap on the Mac to turn on the phone's hotspot (if possible without root).
@@ -33,7 +34,8 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
 - [x] Messages: contact photos on SMS notification banners. (2026-12-05: any messaging app's notification sends its
   large icon as `photo`; the Mac banner uses it instead of the app icon.)
 - [x] Messages: pick a contact by name in New Message (phone-side contact search). (2026-11-28)
-- [ ] Notification history: optional "keep across restarts" (off by default, since it would write message text to disk).
+- [x] Notification history: optional "keep across restarts" (off by default, since it would write message text to disk).
+  (2026-12-12: Settings → Notifications → History; 500 items in Application Support, mode 600, deleted when turned off.)
 - [ ] Mirror: live pinch (stream the gesture with `willContinue` strokes instead of replaying it at the end).
 - [x] Mirror: ⌘A / ⌥-arrow word jumps / Home-End in phone text fields. (2026-11-28, plus ⌥⌫/⌘⌫, forward delete, and ⌘C/⌘X
   copying the phone's selection to the Mac clipboard)
@@ -41,6 +43,11 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
   accessibility; today ⌘↑/↓ jump to the start/end of the text and plain ↑/↓ are a D-pad press).
 - [x] Widget: a 1x1 "send clipboard" variant. (2026-12-05)
 - [ ] Widget: Mac battery on a lock-screen/cover-screen widget version.
+- [ ] Mac now playing: artwork and a progress bar (Music's announcement has neither; needs a one-off AppleScript query, which
+  asks for Automation permission), and the song that was already playing when Conduit started (same).
+- [ ] Mac now playing: browser audio (YouTube, SoundCloud in Safari/Chrome) — no public API since macOS 15.4 restricted
+  MediaRemote; the media keys still control it.
+- [ ] Messages: show "Delivered" under texts sent from the Mac (request a delivery report; carriers vary).
 - [ ] MMS live push: if the phone is set not to auto-download MMS, a message downloaded later in place (same row) isn't
   pushed live; it still shows on the next refresh. Check on the Fold whether Samsung Messages re-uses the row.
 
