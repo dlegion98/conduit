@@ -346,9 +346,14 @@ final class AppModel: ObservableObject {
             let tid = messages.first(where: { entry in entry.value.contains { m in m.pending && phoneKey(m.to) == key } })?.key
                 ?? threads.first(where: { phoneKey($0.address) == key })?.threadId
             let ok = msg.bool("ok")
-            if let tid, var list = messages[tid], let i = list.firstIndex(where: { $0.pending && phoneKey($0.to) == key }) {
-                list[i].pending = false
-                if !ok { list[i].failed = true; list[i].error = msg.str("error").isEmpty ? "Not sent" : msg.str("error") }
+            if let tid, var list = messages[tid] {
+                if let i = list.firstIndex(where: { $0.pending && phoneKey($0.to) == key }) {
+                    list[i].pending = false
+                    if !ok { list[i].failed = true; list[i].error = msg.str("error").isEmpty ? "Not sent" : msg.str("error") }
+                } else if ok, let i = list.firstIndex(where: { $0.failed && $0.error == Self.noAnswer && phoneKey($0.to) == key }) {
+                    // It went after all, just later than we waited: the refresh below shows the real message.
+                    list.remove(at: i)
+                }
                 messages[tid] = list
             }
             if !ok {
@@ -413,10 +418,12 @@ final class AppModel: ObservableObject {
             guard let self, var list = self.messages[tid], let i = list.firstIndex(where: { $0.id == id && $0.pending }) else { return }
             list[i].pending = false
             list[i].failed = true
-            list[i].error = "No answer from the phone"
+            list[i].error = Self.noAnswer
             self.messages[tid] = list
         }
     }
+
+    private static let noAnswer = "No answer from the phone"
 
     /// Sends a failed text again from its bubble.
     func retrySms(_ message: SmsMessage, threadId: Int64) {
