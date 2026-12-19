@@ -1,3 +1,4 @@
+import QuickLookThumbnailing
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -191,8 +192,10 @@ struct ConversationView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 6) {
+                        let lastOutgoing = list.lastIndex(where: { $0.outgoing && !$0.pending && !$0.failed })
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
                             Bubble(message: m, showSender: showsSender(at: i),
+                                   showDelivered: i == lastOutgoing,
                                    canRetry: model.connected, retry: { model.retrySms(m, threadId: thread.threadId) }).id(m.id)
                         }
                     }
@@ -268,6 +271,8 @@ struct ContactAvatar: View {
 private struct Bubble: View {
     let message: SmsMessage
     var showSender = false
+    /// "Delivered" goes under the newest sent text only; "Not delivered" shows on any text.
+    var showDelivered = false
     var canRetry = false
     var retry: () -> Void = {}
     var body: some View {
@@ -297,6 +302,12 @@ private struct Bubble: View {
                         if canRetry { Button("Retry", action: retry).buttonStyle(.link) }
                     }
                     .font(.caption)
+                } else if message.delivered == false {
+                    Label("Not delivered", systemImage: "exclamationmark.circle")
+                        .font(.caption).foregroundStyle(.orange)
+                        .help("The network reported that this text couldn't be delivered")
+                } else if showDelivered && message.delivered == true {
+                    (Text("Delivered · ") + Text(message.date, style: .time)).font(.caption2).foregroundStyle(.secondary)
                 } else {
                     Text(message.date, style: .time).font(.caption2).foregroundStyle(.tertiary)
                 }
@@ -318,6 +329,8 @@ private struct MmsImageView: View {
                     .frame(maxWidth: 240, maxHeight: 320)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .onTapGesture { if let url = model.exportMmsImage(part, toDownloads: false) { NSWorkspace.shared.open(url) } }
+                    // Drag the photo into any Mac app (it's written to a temporary JPEG first).
+                    .onDrag { model.exportMmsImage(part, toDownloads: false).flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider() }
                     .contextMenu {
                         Button("Open in Preview") { if let url = model.exportMmsImage(part, toDownloads: false) { NSWorkspace.shared.open(url) } }
                         Button("Save to Downloads") {
@@ -328,7 +341,7 @@ private struct MmsImageView: View {
                             NSPasteboard.general.writeObjects([image])
                         }
                     }
-                    .help("Click to open in Preview")
+                    .help("Click to open in Preview, or drag it into another app")
             } else {
                 RoundedRectangle(cornerRadius: 14).fill(Color.secondary.opacity(0.15))
                     .frame(width: 180, height: 135)
@@ -516,20 +529,18 @@ struct NotificationsView: View {
 struct FilesView: View {
     @EnvironmentObject var model: AppModel
     @State private var targeted = false
+    @State private var received: [ReceivedFile] = []
 
     var body: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 10) {
-                Image(systemName: "arrow.up.doc").font(.system(size: 38)).foregroundStyle(.secondary)
+        VStack(spacing: 12) {
+            VStack(spacing: 8) {
+                Image(systemName: "arrow.up.doc").font(.system(size: 30)).foregroundStyle(.secondary)
                 Text("Drop files here to send them to your phone").font(.headline)
-                Text("They're saved in Downloads/Conduit on the phone. Files you share from the phone land in ~/Downloads/Conduit.")
+                Text("They're saved in Downloads/Conduit on the phone.")
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                HStack {
-                    Button("Choose Files…") { FileTransfer.shared.chooseAndSend() }
-                    Button("Open Downloads Folder") { NSWorkspace.shared.open(FileTransfer.shared.downloadsFolder) }
-                }
+                Button("Choose Files…") { FileTransfer.shared.chooseAndSend() }
             }
-            .frame(maxWidth: .infinity, minHeight: 200)
+            .frame(maxWidth: .infinity, minHeight: 150)
             .background(RoundedRectangle(cornerRadius: 14).strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [6]))
                 .foregroundStyle(targeted ? Color.accentColor : .secondary.opacity(0.4)))
             .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
@@ -540,14 +551,135 @@ struct FilesView: View {
                 }
                 return true
             }
-            List(model.transfers) { t in
-                TransferRow(t: t)
-                    .contextMenu {
-                        if let url = t.url { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
+            List {
+                let active = model.transfers.filter { !$0.done || $0.error != nil || !$0.incoming }
+                if !active.isEmpty {
+                    Section("This session") {
+                        ForEach(active) { t in
+                            TransferRow(t: t)
+                                .contextMenu {
+                                    if let url = t.url, t.error == nil { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
+                                }
+                        }
                     }
+                }
+                Section {
+                    ForEach(received) { f in
+                        ReceivedFileRow(file: f, reload: reload)
+                    }
+                } header: {
+                    HStack {
+                        Text("From your phone")
+                        Spacer()
+                        Button("Open Folder") { NSWorkspace.shared.open(FileTransfer.shared.downloadsFolder) }
+                            .buttonStyle(.link).font(.caption)
+                    }
+                } footer: {
+                    if !received.isEmpty {
+                        Text("Drag a file into any app, or double-click to open it. Files you share from the phone are kept in ~/Downloads/Conduit.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .overlay {
+                if received.isEmpty && model.transfers.isEmpty {
+                    Text("Files and photos you share from the phone appear here").foregroundStyle(.secondary)
+                }
             }
         }
         .padding()
         .navigationTitle("Files")
+        .onAppear(perform: reload)
+        // A file finished arriving (or one was deleted from the list): show the folder as it is now.
+        .onChange(of: model.transfers.filter { $0.incoming && $0.done }.count) { _, _ in reload() }
+    }
+
+    private func reload() {
+        let inProgress = Set(model.transfers.filter { $0.incoming && !$0.done }.compactMap { $0.url?.standardizedFileURL })
+        received = ReceivedFile.list(in: FileTransfer.shared.downloadsFolder, excluding: inProgress)
+    }
+}
+
+/// A file in ~/Downloads/Conduit (sent from the phone, or an MMS picture saved there).
+struct ReceivedFile: Identifiable, Equatable {
+    var id: URL { url }
+    let url: URL
+    let date: Date
+    let size: Int
+
+    /// The newest 50 files in the folder, newest first.
+    static func list(in folder: URL, excluding: Set<URL>) -> [ReceivedFile] {
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
+                                                                   options: [.skipsHiddenFiles])) ?? []
+        return urls.compactMap { url -> ReceivedFile? in
+            guard !excluding.contains(url.standardizedFileURL),
+                  let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { return nil }
+            return ReceivedFile(url: url, date: v.contentModificationDate ?? .distantPast, size: v.fileSize ?? 0)
+        }
+        .sorted { $0.date > $1.date }
+        .prefix(50).map { $0 }
+    }
+}
+
+private struct ReceivedFileRow: View {
+    let file: ReceivedFile
+    let reload: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            FileThumbnail(url: file.url, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(file.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: 4) {
+                    Text(file.date, format: .relative(presentation: .named))
+                    Text("·")
+                    Text(Int64(file.size), format: .byteCount(style: .file))
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { NSWorkspace.shared.open(file.url) }
+        // Drag straight into Mail, Photos, Slack, a Finder window…
+        .onDrag { NSItemProvider(contentsOf: file.url) ?? NSItemProvider() }
+        .help("Drag into any app, or double-click to open")
+        .contextMenu {
+            Button("Open") { NSWorkspace.shared.open(file.url) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
+            Button("Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([file.url as NSURL])
+            }
+            Button("Send Back to Phone") { FileTransfer.shared.send([file.url]) }
+            Divider()
+            Button("Move to Trash") {
+                NSWorkspace.shared.recycle([file.url]) { _, _ in DispatchQueue.main.async(execute: reload) }
+            }
+        }
+    }
+}
+
+/// A Quick Look thumbnail (photos, PDFs, videos), or the file's Finder icon until one is ready.
+struct FileThumbnail: View {
+    let url: URL
+    let size: CGFloat
+    @State private var image: NSImage?
+
+    var body: some View {
+        Image(nsImage: image ?? NSWorkspace.shared.icon(forFile: url.path))
+            .resizable().scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .task(id: url) {
+                let scale = NSScreen.main?.backingScaleFactor ?? 2
+                let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: size, height: size),
+                                                           scale: scale, representationTypes: .thumbnail)
+                if let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) {
+                    image = rep.nsImage
+                }
+            }
     }
 }

@@ -25,6 +25,9 @@ import kotlinx.coroutines.launch
  */
 object SmsHandler {
     private const val ACTION_SENT = "dev.conduit.SMS_SENT"
+    private const val ACTION_DELIVERED = "dev.conduit.SMS_DELIVERED"
+    /** A fresh request code per text, so two quick texts to one number don't share (and overwrite) a PendingIntent. */
+    private var nextRequest = 0
     private var lastSeenDate = 0L
     private var lastMmsId = 0L
     private var observer: ContentObserver? = null
@@ -37,6 +40,29 @@ object SmsHandler {
                 put("address", intent.getStringExtra("address") ?: "")
                 put("ok", ok)
                 if (!ok) put("error", sendError(resultCode))
+            }
+        }
+    }
+
+    /**
+     * The carrier's delivery report for a text sent from the Mac. The status is in the report's PDU:
+     * on GSM/LTE 0x00-0x1F means delivered, 0x20-0x3F means the network is still trying (another report
+     * follows), 0x40 and up means it gave up. On CDMA 0 means delivered.
+     */
+    private val deliveredReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val pdu = intent.getByteArrayExtra("pdu") ?: return
+            val format = intent.getStringExtra("format") ?: "3gpp"
+            val status = runCatching { android.telephony.SmsMessage.createFromPdu(pdu, format)?.status }.getOrNull() ?: return
+            val delivered = when {
+                format == "3gpp2" -> status == 0
+                status in 0x20..0x3F -> return // still trying
+                else -> status in 0x00..0x1F
+            }
+            LinkManager.send("sms-delivered") {
+                put("address", intent.getStringExtra("address") ?: "")
+                put("body", intent.getStringExtra("body") ?: "")
+                put("ok", delivered)
             }
         }
     }
@@ -56,6 +82,7 @@ object SmsHandler {
 
     fun register(context: Context) {
         context.registerReceiver(sentReceiver, IntentFilter(ACTION_SENT), Context.RECEIVER_NOT_EXPORTED)
+        context.registerReceiver(deliveredReceiver, IntentFilter(ACTION_DELIVERED), Context.RECEIVER_NOT_EXPORTED)
         if (!allowed(context, Manifest.permission.READ_SMS)) return
         lastSeenDate = latestInbox(context)?.optLong("date") ?: System.currentTimeMillis()
         val handler = Handler(Looper.getMainLooper())
@@ -104,6 +131,7 @@ object SmsHandler {
 
     fun unregister(context: Context) {
         runCatching { context.unregisterReceiver(sentReceiver) }
+        runCatching { context.unregisterReceiver(deliveredReceiver) }
         observer?.let { context.contentResolver.unregisterContentObserver(it) }
         observer = null
         mmsObserver?.let { context.contentResolver.unregisterContentObserver(it) }
@@ -199,16 +227,20 @@ object SmsHandler {
         val list = ArrayList<JSONObject>()
         context.contentResolver.query(
             Telephony.Sms.CONTENT_URI,
-            arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE),
+            arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.STATUS),
             "${Telephony.Sms.THREAD_ID} = ?", arrayOf(threadId.toString()), "${Telephony.Sms.DATE} DESC"
         )?.use { c ->
             while (c.moveToNext() && list.size < 200) {
-                list += JSONObject()
+                val outgoing = c.getInt(4) != Telephony.Sms.MESSAGE_TYPE_INBOX
+                val m = JSONObject()
                     .put("id", c.getLong(0))
                     .put("address", c.getString(1) ?: "")
                     .put("body", c.getString(2) ?: "")
                     .put("date", c.getLong(3))
-                    .put("outgoing", c.getInt(4) != Telephony.Sms.MESSAGE_TYPE_INBOX)
+                    .put("outgoing", outgoing)
+                // The carrier confirmed delivery (only when a delivery report was asked for, by Conduit or the SMS app).
+                if (outgoing && !c.isNull(5) && c.getInt(5) == Telephony.Sms.STATUS_COMPLETE) m.put("delivered", true)
+                list += m
             }
         }
         list += Mms.messagesFor(context, threadId)
@@ -276,15 +308,26 @@ object SmsHandler {
         }
         val sms = context.getSystemService(SmsManager::class.java)
         val parts = sms.divideMessage(body)
+        val request = synchronized(this) { nextRequest++ }
         val sentIntent = PendingIntent.getBroadcast(
-            context, address.hashCode(),
+            context, request * 2,
             Intent(ACTION_SENT).setPackage(context.packageName).putExtra("address", address),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        // Ask the carrier for a delivery report on the last part, so the Mac can show "Delivered".
+        // The network sends it on its own; nothing here wakes the phone or polls.
+        val deliveredIntent = PendingIntent.getBroadcast(
+            context, request * 2 + 1,
+            Intent(ACTION_DELIVERED).setPackage(context.packageName).putExtra("address", address).putExtra("body", body),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val sent = ArrayList<PendingIntent?>(parts.size).apply {
             repeat(parts.size) { i -> add(if (i == parts.size - 1) sentIntent else null) }
         }
-        sms.sendMultipartTextMessage(address, null, parts, sent, null)
+        val delivered = ArrayList<PendingIntent?>(parts.size).apply {
+            repeat(parts.size) { i -> add(if (i == parts.size - 1) deliveredIntent else null) }
+        }
+        sms.sendMultipartTextMessage(address, null, parts, sent, delivered)
     }
 }
 

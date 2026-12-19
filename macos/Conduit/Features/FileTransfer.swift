@@ -70,8 +70,10 @@ final class FileTransfer {
         }
         peer.addCloseHandler { [weak self] in
             if let file = incoming {
+                // The link dropped mid-file: don't leave a broken half-file in Downloads/Conduit.
                 try? file.handle.close()
-                self?.update(id: file.id) { $0.error = "Interrupted" }
+                try? FileManager.default.removeItem(at: file.url)
+                self?.update(id: file.id) { $0.error = "Interrupted — send it again"; $0.url = nil }
             }
         }
     }

@@ -38,6 +38,8 @@ struct SmsMessage: Identifiable, Equatable {
     var error = ""
     /// The number a text sent from the Mac went to, so the phone's `sms-sent` can be matched to its bubble.
     var to = ""
+    /// The carrier's delivery report: `true` delivered, `false` not delivered, `nil` no report (yet).
+    var delivered: Bool? = nil
     /// MMS parts other than text (pictures, videos, contact cards…).
     var attachments: [MmsAttachment] = []
     /// Who sent an incoming message (number and contact name), shown above bubbles in group threads.
@@ -159,6 +161,10 @@ final class AppModel: ObservableObject {
     @Published var contactMatches: (query: String, results: [ContactMatch]) = ("", [])
     /// threadId -> date (ms) of the newest message read on the Mac, so a refresh from the phone
     /// (whose read flag only the default SMS app can change) doesn't bring the unread dot back.
+    /// Delivery reports matched to a message (phone message id -> delivered?), so a refresh keeps them.
+    private var deliveryById: [String: Bool] = [:]
+    /// Delivery reports that arrived before their message was listed with its phone id.
+    private var awaitingDelivery: [(key: String, body: String, ok: Bool)] = []
     private var readUpTo: [String: Double] = UserDefaults.standard.dictionary(forKey: "smsReadUpTo") as? [String: Double] ?? [:]
 
     private(set) var control: PeerConnection?
@@ -306,13 +312,21 @@ final class AppModel: ObservableObject {
             let tid = msg.int64("threadId")
             // Texts from the Mac that are still on their way, or that failed, aren't on the phone yet: keep them.
             let local = (messages[tid] ?? []).filter { $0.pending || $0.failed }
-            let fetched = msg.array("messages").map {
-                SmsMessage(id: String($0.int64("id")), body: $0.str("body"),
-                           date: Date(timeIntervalSince1970: $0.double("date") / 1000), outgoing: $0.bool("outgoing"),
-                           attachments: SmsMessage.attachments($0.array("attachments")),
-                           sender: $0.bool("outgoing") ? "" : $0.str("address"), senderName: $0.str("name"))
+            let fetched = msg.array("messages").map { (m: [String: Any]) -> SmsMessage in
+                let id = String(m.int64("id"))
+                var message = SmsMessage(id: id, body: m.str("body"),
+                                         date: Date(timeIntervalSince1970: m.double("date") / 1000), outgoing: m.bool("outgoing"),
+                                         attachments: SmsMessage.attachments(m.array("attachments")),
+                                         sender: m.bool("outgoing") ? "" : m.str("address"), senderName: m.str("name"))
+                // `delivered` comes from the phone's SMS database (newer phones); a report seen this session also counts.
+                if m.bool("delivered") { message.delivered = true } else if let ok = deliveryById[id] { message.delivered = ok }
+                return message
             }
             messages[tid] = local.isEmpty ? fetched : (fetched + local).sorted { $0.date < $1.date }
+            if !awaitingDelivery.isEmpty {
+                let waiting = awaitingDelivery
+                awaitingDelivery = waiting.filter { !applyDelivery(key: $0.key, body: $0.body, ok: $0.ok) }
+            }
         case "mms-image":
             let part = msg.int64("part")
             if let image = NSImage.fromBase64(msg.str("image")) { mmsImages[part] = image } else { mmsFailed.insert(part) }
@@ -362,6 +376,20 @@ final class AppModel: ObservableObject {
             }
             send("sms-list-threads")
             if let tid { send("sms-list-messages", ["threadId": tid]) }
+        case "sms-delivered":
+            // The carrier's report for a text sent from the Mac (newer phones only).
+            let key = phoneKey(msg.str("address")), body = msg.str("body"), ok = msg.bool("ok")
+            if !applyDelivery(key: key, body: body, ok: ok) {
+                awaitingDelivery.append((key, body, ok))
+                if awaitingDelivery.count > 20 { awaitingDelivery.removeFirst(awaitingDelivery.count - 20) }
+                if let tid = threads.first(where: { phoneKey($0.address) == key })?.threadId, messages[tid] != nil {
+                    send("sms-list-messages", ["threadId": tid])
+                }
+            }
+            if !ok {
+                let who = threads.first(where: { phoneKey($0.address) == key })?.displayName ?? msg.str("address")
+                NotificationsBridge.shared.postInfo(title: "Text not delivered", body: "The network couldn't deliver your text to \(who).")
+            }
         case "call":
             let previous = call
             call = CallInfo(state: msg.str("state"), number: msg.str("number"), name: msg.str("name"))
@@ -424,6 +452,22 @@ final class AppModel: ObservableObject {
     }
 
     private static let noAnswer = "No answer from the phone"
+
+    /// Marks the newest text to `key` with this body as delivered (or not). Only messages the phone has
+    /// listed (with their phone id) are marked, so the mark survives the next refresh.
+    @discardableResult
+    private func applyDelivery(key: String, body: String, ok: Bool) -> Bool {
+        let tids = Set(threads.filter { phoneKey($0.address) == key }.map(\.threadId))
+        for (tid, list) in messages where tids.contains(tid) {
+            guard let i = list.lastIndex(where: { $0.outgoing && !$0.pending && !$0.failed && $0.body == body && Int64($0.id) != nil })
+            else { continue }
+            deliveryById[list[i].id] = ok
+            if deliveryById.count > 500 { deliveryById.removeAll() }
+            messages[tid]?[i].delivered = ok
+            return true
+        }
+        return false
+    }
 
     /// Sends a failed text again from its bubble.
     func retrySms(_ message: SmsMessage, threadId: Int64) {
