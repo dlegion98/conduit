@@ -21,7 +21,9 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
   be checked on the Mac, together with auto-start.)
 - [x] Notification history search and per-app filters on the Mac. (2026-11-14)
 - [x] Clipboard history (last 20 items) in the Mac menu bar panel. (2026-11-14, in memory only)
-- [ ] Phone → Mac: share photos straight into a Mac app (drag out of the Files view).
+- [x] Phone → Mac: share photos straight into a Mac app (drag out of the Files view). (2026-12-19: the Files view lists
+  ~/Downloads/Conduit with Quick Look thumbnails; rows and MMS pictures drag into any app.)
+- [ ] Files: drag several received files at once (needs an NSTableView-backed list; SwiftUI's `onDrag` is one item per row).
 - [x] Mac media now-playing → phone (control Mac music from the phone's Remote tab). (2026-12-12: Music and Spotify, from
   their own change announcements; pushed only while the media panel is on screen. No artwork or progress yet.)
 - [x] Android home-screen widget: link status, plus quick buttons (send clipboard, mirror, find Mac). (2026-11-21)
@@ -47,7 +49,10 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
   asks for Automation permission), and the song that was already playing when Conduit started (same).
 - [ ] Mac now playing: browser audio (YouTube, SoundCloud in Safari/Chrome) — no public API since macOS 15.4 restricted
   MediaRemote; the media keys still control it.
-- [ ] Messages: show "Delivered" under texts sent from the Mac (request a delivery report; carriers vary).
+- [x] Messages: show "Delivered" under texts sent from the Mac (request a delivery report; carriers vary). (2026-12-19:
+  `sms-delivered` live, plus `delivered` from the SMS database's status column, so texts sent with Samsung Messages'
+  own delivery reports show it too. Check on the Fold that the status column is updated for texts sent by Conduit.)
+- [ ] Messages: "Delivered" for picture messages (MMS delivery reports live in a separate table; not read yet).
 - [ ] MMS live push: if the phone is set not to auto-download MMS, a message downloaded later in place (same row) isn't
   pushed live; it still shows on the next refresh. Check on the Fold whether Samsung Messages re-uses the row.
 

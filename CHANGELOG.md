@@ -2,6 +2,12 @@
 
 Newest first. Each release's build number is the commit count on `main`.
 
+## Week of 2026-12-19
+- **"Delivered" under your texts:** a text you send from the Mac now shows **Delivered** under it once the network confirms it reached the other phone. If the network gives up, it says **Not delivered** and the Mac lets you know. (Some carriers don't send delivery reports; then you just see the time, as before.)
+- **Drag phone files into any Mac app:** the Files view now lists everything you've shared from the phone, with thumbnails, even after a restart. Drag a photo or file straight into Mail, Slack, Photos or a Finder window, double-click to open it, or right-click to copy, send it back, or move it to the Trash.
+- **Drag picture messages out** of a Messages conversation into another app, too.
+- **Fix:** if the link drops while a file is coming from the phone, the broken half-file is no longer left in Downloads/Conduit; the Files view says to send it again.
+
 ## Week of 2026-12-12
 - **See what's playing on your Mac** from the phone: the Remote's media controls now show the song and artist playing in Music or Spotify on the Mac, and the play button shows whether it's playing or paused. It only updates while that screen is open, so it costs no battery in your pocket.
 - **Keep notification history** across restarts (optional): Settings → Notifications → History on the Mac. Off by default, because it saves notification text on the Mac; turning it off deletes it.
