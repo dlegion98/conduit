@@ -23,13 +23,22 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
 - [x] Clipboard history (last 20 items) in the Mac menu bar panel. (2026-11-14, in memory only)
 - [x] Phone → Mac: share photos straight into a Mac app (drag out of the Files view). (2026-12-19: the Files view lists
   ~/Downloads/Conduit with Quick Look thumbnails; rows and MMS pictures drag into any app.)
-- [ ] Files: drag several received files at once (needs an NSTableView-backed list; SwiftUI's `onDrag` is one item per row).
+- [x] Files: work with several received files at once. (2026-12-26: multi-select with Open/Copy/Send Back/Trash for the
+  selection, ⌘C copies them all as files, Delete trashes them. Dragging is still one file per row.)
+- [ ] Files: drag several selected files in one go (SwiftUI's `onDrag` is one item per row; needs an NSTableView-backed
+  list, or `dragContainer` once CI builds with the macOS 26 SDK).
 - [x] Mac media now-playing → phone (control Mac music from the phone's Remote tab). (2026-12-12: Music and Spotify, from
   their own change announcements; pushed only while the media panel is on screen. No artwork or progress yet.)
 - [x] Android home-screen widget: link status, plus quick buttons (send clipboard, mirror, find Mac). (2026-11-21)
-- [ ] Mac: "Do Not Disturb" sync (Focus on the Mac silences mirrored notifications).
+- [x] Do Not Disturb sync, phone → Mac. (2026-12-26: new `dnd` message from the listener's `onInterruptionFilterChanged`;
+  the Mac posts phone notifications as `.passive` while it's on. Mac Focus already silences them, as they're ordinary
+  Mac notifications.)
+- [ ] Do Not Disturb sync, Mac → phone: Focus on the Mac turns on the phone's DND (needs the Mac's Focus state, which
+  only `INFocusStatusCenter` exposes and it needs a new entitlement, plus Notification Policy access on the phone).
 - [ ] Hotspot: one tap on the Mac to turn on the phone's hotspot (if possible without root).
 - [ ] Localisation: Italian and Spanish.
+- [ ] Calls: a call declined on the phone itself still shows "Missed call" on the Mac (the phone could check the call
+  log's `REJECTED_TYPE` before reporting idle; declining from the Mac is fixed as of 2026-12-26).
 
 - [ ] Fold: show webcam status/preview on the cover screen while unfolded (Jetpack WindowAreaController rear display), if Samsung supports it.
 - [x] Fold: Mac mirror window remembers separate sizes for folded vs unfolded. (2026-11-21, landscape too)

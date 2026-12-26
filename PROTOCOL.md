@@ -72,6 +72,7 @@ closes.
 | `ring-state` | `ringing` |
 | `contact-photos` | `photos:[{address, photo}]` (b64 96 px JPEG, `""` = no photo) — reply to the Mac's request |
 | `error` | `feature, message` |
+| `dnd` | `on` — the phone is on Do Not Disturb (or a Mode that silences notifications). Sent on connect and whenever it changes (from the notification listener's callback, never polled). The Mac posts phone notifications without a banner or sound while it's on. Older Macs ignore it. |
 | `mac-media-watch` | `on` — sent when the Remote's media panel appears (`true`) and disappears (`false`). While on, the Mac pushes `mac-media`; it stops when the panel closes or the link drops. Older Macs ignore it. |
 | `ping` / `pong` | — |
 

@@ -66,8 +66,18 @@ struct MenuView: View {
                 .foregroundStyle(model.connected ? Color.accentColor : .secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.phoneName.isEmpty ? "No phone" : model.phoneName).font(.headline)
-                Text(model.connected ? "Connected" : (model.paired ? "Waiting for phone…" : "Not paired"))
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(model.connected ? "Connected" : (model.paired ? "Waiting for phone…" : "Not paired"))
+                    if model.connected && model.phoneDND {
+                        Text("·")
+                        Label("Do Not Disturb", systemImage: "moon.fill").labelStyle(.titleAndIcon)
+                            .foregroundStyle(.indigo)
+                            .help(model.quietForPhoneDND
+                                  ? "Your phone is on Do Not Disturb, so its notifications arrive here without a banner or sound."
+                                  : "Your phone is on Do Not Disturb.")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if model.connected && model.battery >= 0 {

@@ -337,6 +337,7 @@ object LinkManager {
         }
         StatusReporter.sendNow(context)
         NotificationMirror.instance?.sendAllActive()
+        NotificationMirror.instance?.sendDnd()
         MediaHandler.resendAll()
     }
 

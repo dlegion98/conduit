@@ -48,13 +48,16 @@ final class NotificationsBridge: NSObject, UNUserNotificationCenterDelegate {
 
     // MARK: Phone notifications
 
-    func post(_ n: PhoneNotification) {
+    /// `quiet`: the phone is on Do Not Disturb, so the notification goes straight to Notification Center
+    /// without a banner or sound.
+    func post(_ n: PhoneNotification, quiet: Bool = false) {
         let content = UNMutableNotificationContent()
         content.title = n.title.isEmpty ? n.app : n.title
         content.subtitle = n.title.isEmpty ? "" : n.app
         content.body = n.text
         content.threadIdentifier = n.pkg
-        content.sound = .default
+        content.sound = quiet ? nil : .default
+        if quiet { content.interruptionLevel = .passive }
         content.userInfo = ["key": n.id]
         content.categoryIdentifier = category(for: n.actions)
         if let photo = n.photo, let png = photo.pngData() {
@@ -148,7 +151,12 @@ final class NotificationsBridge: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list, .sound])
+        // Quiet (phone on Do Not Disturb): list only, no banner or sound, even while Conduit is frontmost.
+        if notification.request.content.interruptionLevel == .passive {
+            completionHandler([.list])
+        } else {
+            completionHandler([.banner, .list, .sound])
+        }
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

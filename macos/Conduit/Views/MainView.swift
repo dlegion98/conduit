@@ -530,6 +530,8 @@ struct FilesView: View {
     @EnvironmentObject var model: AppModel
     @State private var targeted = false
     @State private var received: [ReceivedFile] = []
+    /// Received files selected in the list (⌘-click / ⇧-click / ⌘A), for Copy, Send Back and Trash on several at once.
+    @State private var selection: Set<URL> = []
 
     var body: some View {
         VStack(spacing: 12) {
@@ -551,7 +553,7 @@ struct FilesView: View {
                 }
                 return true
             }
-            List {
+            List(selection: $selection) {
                 let active = model.transfers.filter { !$0.done || $0.error != nil || !$0.incoming }
                 if !active.isEmpty {
                     Section("This session") {
@@ -565,7 +567,7 @@ struct FilesView: View {
                 }
                 Section {
                     ForEach(received) { f in
-                        ReceivedFileRow(file: f, reload: reload)
+                        ReceivedFileRow(file: f).tag(f.url)
                     }
                 } header: {
                     HStack {
@@ -576,11 +578,18 @@ struct FilesView: View {
                     }
                 } footer: {
                     if !received.isEmpty {
-                        Text("Drag a file into any app, or double-click to open it. Files you share from the phone are kept in ~/Downloads/Conduit.")
+                        Text("Drag a file into any app, or double-click to open it. ⌘-click or ⇧-click to select several, then right-click or press ⌘C to copy them all and paste into Finder, Mail or a chat. Files you share from the phone are kept in ~/Downloads/Conduit.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
+            .contextMenu(forSelectionType: URL.self) { urls in
+                fileMenu(files(urls))
+            } primaryAction: { urls in
+                files(urls).forEach { NSWorkspace.shared.open($0) }
+            }
+            .onCopyCommand { files(selection).compactMap { NSItemProvider(contentsOf: $0) } }
+            .onDeleteCommand { trash(files(selection)) }
             .overlay {
                 if received.isEmpty && model.transfers.isEmpty {
                     Text("Files and photos you share from the phone appear here").foregroundStyle(.secondary)
@@ -597,6 +606,34 @@ struct FilesView: View {
     private func reload() {
         let inProgress = Set(model.transfers.filter { $0.incoming && !$0.done }.compactMap { $0.url?.standardizedFileURL })
         received = ReceivedFile.list(in: FileTransfer.shared.downloadsFolder, excluding: inProgress)
+        let present = Set(received.map(\.url))
+        selection = selection.intersection(present)
+    }
+
+    /// The received files among `urls`, in list order (newest first).
+    private func files(_ urls: Set<URL>) -> [URL] {
+        received.map(\.url).filter { urls.contains($0) }
+    }
+
+    @ViewBuilder
+    private func fileMenu(_ urls: [URL]) -> some View {
+        if !urls.isEmpty {
+            let many = urls.count > 1
+            Button(many ? "Open \(urls.count) Files" : "Open") { urls.forEach { NSWorkspace.shared.open($0) } }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+            Button(many ? "Copy \(urls.count) Files" : "Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects(urls.map { $0 as NSURL })
+            }
+            Button(many ? "Send \(urls.count) Files Back to Phone" : "Send Back to Phone") { FileTransfer.shared.send(urls) }
+            Divider()
+            Button(many ? "Move \(urls.count) Files to Trash" : "Move to Trash") { trash(urls) }
+        }
+    }
+
+    private func trash(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.recycle(urls) { _, _ in DispatchQueue.main.async(execute: reload) }
     }
 }
 
@@ -624,7 +661,6 @@ struct ReceivedFile: Identifiable, Equatable {
 
 private struct ReceivedFileRow: View {
     let file: ReceivedFile
-    let reload: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -642,23 +678,9 @@ private struct ReceivedFileRow: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { NSWorkspace.shared.open(file.url) }
-        // Drag straight into Mail, Photos, Slack, a Finder window…
+        // Drag straight into Mail, Photos, Slack, a Finder window… (Open, Copy, Trash: the list's context menu.)
         .onDrag { NSItemProvider(contentsOf: file.url) ?? NSItemProvider() }
         .help("Drag into any app, or double-click to open")
-        .contextMenu {
-            Button("Open") { NSWorkspace.shared.open(file.url) }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
-            Button("Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([file.url as NSURL])
-            }
-            Button("Send Back to Phone") { FileTransfer.shared.send([file.url]) }
-            Divider()
-            Button("Move to Trash") {
-                NSWorkspace.shared.recycle([file.url]) { _, _ in DispatchQueue.main.async(execute: reload) }
-            }
-        }
     }
 }
 

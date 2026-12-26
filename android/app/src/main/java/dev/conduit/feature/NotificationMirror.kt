@@ -30,6 +30,21 @@ class NotificationMirror : NotificationListenerService() {
         MediaHandler.attach(this)
         LinkManager.start()
         sendAllActive()
+        sendDnd()
+    }
+
+    /** Do Not Disturb (or any Mode that silences notifications) turned on or off: the Mac quiets its banners to match. */
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        sendDnd(interruptionFilter)
+    }
+
+    /**
+     * Tells the Mac whether the phone is silencing notifications. Sent on connect and when the system says the
+     * filter changed (no polling). Older Macs ignore it.
+     */
+    fun sendDnd(filter: Int = runCatching { currentInterruptionFilter }.getOrDefault(INTERRUPTION_FILTER_UNKNOWN)) {
+        if (filter == INTERRUPTION_FILTER_UNKNOWN || !LinkManager.isConnected) return
+        LinkManager.send("dnd") { put("on", filter != INTERRUPTION_FILTER_ALL) }
     }
 
     override fun onListenerDisconnected() {

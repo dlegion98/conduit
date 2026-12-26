@@ -2,6 +2,11 @@
 
 Newest first. Each release's build number is the commit count on `main`.
 
+## Week of 2026-12-26
+- **Your phone's Do Not Disturb quiets the Mac too:** while the phone is on Do Not Disturb (or a Mode that silences notifications), its notifications still reach the Mac but go quietly into Notification Center, with no banner or sound. The menu bar panel shows a moon while it's on. Calls still ring. Turn it off in Settings → Notifications → Do Not Disturb.
+- **Work with several received files at once:** in the Files view, ⌘-click or ⇧-click to select several (or ⌘A), then right-click to open, copy, send back or trash them all. ⌘C copies them so you can paste them all into Finder, Mail or a chat, and the Delete key moves them to the Trash.
+- **Fix:** declining a call from the Mac no longer shows a "Missed call" banner straight after.
+
 ## Week of 2026-12-19
 - **"Delivered" under your texts:** a text you send from the Mac now shows **Delivered** under it once the network confirms it reached the other phone. If the network gives up, it says **Not delivered** and the Mac lets you know. (Some carriers don't send delivery reports; then you just see the time, as before.)
 - **Drag phone files into any Mac app:** the Files view now lists everything you've shared from the phone, with thumbnails, even after a restart. Drag a photo or file straight into Mail, Slack, Photos or a Finder window, double-click to open it, or right-click to copy, send it back, or move it to the Trash.

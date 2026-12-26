@@ -142,6 +142,8 @@ final class AppModel: ObservableObject {
     @Published var call = CallInfo()
     @Published var transfers: [Transfer] = []
     @Published var ringing = false
+    /// The phone is on Do Not Disturb (or a Mode that silences notifications). Newer phones only.
+    @Published var phoneDND = false
     @Published var mirroring = false
     @Published var cameraOn = false
     @Published var lastError: String?
@@ -236,6 +238,7 @@ final class AppModel: ObservableObject {
             self.control = nil
             self.connected = false
             self.call = CallInfo()
+            self.phoneDND = false
             NotificationsBridge.shared.clearCall()
             MacNowPlaying.shared.setWatching(false)
         }
@@ -287,7 +290,7 @@ final class AppModel: ObservableObject {
             notificationHistory.removeAll { $0.id == n.id }
             notificationHistory.insert(n, at: 0)
             if notificationHistory.count > 500 { notificationHistory.removeLast(notificationHistory.count - 500) }
-            if !mutedApps.contains(n.pkg) && !alreadyShown { NotificationsBridge.shared.post(n) }
+            if !mutedApps.contains(n.pkg) && !alreadyShown { NotificationsBridge.shared.post(n, quiet: quietForPhoneDND) }
         case "notification-removed":
             let key = msg.str("key")
             notifications.removeAll { $0.id == key }
@@ -395,7 +398,10 @@ final class AppModel: ObservableObject {
             call = CallInfo(state: msg.str("state"), number: msg.str("number"), name: msg.str("name"))
             NotificationsBridge.shared.updateCall(call)
             // Rang, then stopped without being answered: a missed call.
-            if previous.state == "ringing" && call.state == "idle" {
+            // Declined from the Mac is not a missed call.
+            let declinedHere = declinedAt.map { Date().timeIntervalSince($0) < 60 } ?? false
+            if call.state != "ringing" { declinedAt = nil }
+            if previous.state == "ringing" && call.state == "idle" && !declinedHere {
                 NotificationsBridge.shared.missedCall(previous.number.isEmpty ? call.number : previous.number,
                                                       name: previous.name.isEmpty ? call.name : previous.name)
             }
@@ -418,6 +424,8 @@ final class AppModel: ObservableObject {
             ringing = msg.bool("ringing")
         case "ring":
             MacFinder.shared.set(msg.bool("on"))
+        case "dnd":
+            phoneDND = msg.bool("on")
         case "mac-media-watch":
             MacNowPlaying.shared.setWatching(msg.bool("on"))
         case "error":
@@ -621,7 +629,20 @@ final class AppModel: ObservableObject {
     func media(_ action: String) { send("media-control", ["action": action]) }
 
     func answerCall() { send("call-action", ["action": "answer"]) }
-    func declineCall() { send("call-action", ["action": "decline"]) }
+    func declineCall() {
+        declinedAt = Date()
+        send("call-action", ["action": "decline"])
+    }
+
+    /// When Decline was pressed on the Mac, so the call ending isn't reported as missed.
+    private var declinedAt: Date?
+
+    /// Phone notifications arrive without a banner or sound while the phone is on Do Not Disturb
+    /// (Settings → Notifications → "Follow the phone's Do Not Disturb", on by default).
+    var quietForPhoneDND: Bool {
+        phoneDND && (UserDefaults.standard.object(forKey: Self.followDNDKey) as? Bool ?? true)
+    }
+    static let followDNDKey = "followPhoneDND"
     func dial(_ number: String) { send("call-dial", ["number": number]) }
 }
 

@@ -11,6 +11,7 @@ struct SettingsView: View {
     @AppStorage("autoUpdateCheck") private var autoUpdate = true
     @AppStorage("hotkeysEnabled") private var hotkeys = true
     @AppStorage(NotificationHistoryStore.settingKey) private var keepHistory = false
+    @AppStorage(AppModel.followDNDKey) private var followDND = true
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var accessibility = InputInjector.shared.hasAccess
 
@@ -86,6 +87,11 @@ struct SettingsView: View {
             .tabItem { Label("Camera", systemImage: "web.camera") }
 
             Form {
+                Section("Do Not Disturb") {
+                    Toggle("Follow the phone's Do Not Disturb", isOn: $followDND)
+                    Text("While your phone is on Do Not Disturb (or a Mode that silences notifications), its notifications go straight to Notification Center on this Mac, without a banner or sound. Calls still ring. Your Mac's own Focus already silences them too.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("History") {
                     Toggle("Keep notification history after Conduit quits", isOn: $keepHistory)
                         .onChange(of: keepHistory) { _, on in model.setKeepHistory(on) }
