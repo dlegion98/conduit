@@ -37,8 +37,11 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
   only `INFocusStatusCenter` exposes and it needs a new entitlement, plus Notification Policy access on the phone).
 - [ ] Hotspot: one tap on the Mac to turn on the phone's hotspot (if possible without root).
 - [ ] Localisation: Italian and Spanish.
-- [ ] Calls: a call declined on the phone itself still shows "Missed call" on the Mac (the phone could check the call
-  log's `REJECTED_TYPE` before reporting idle; declining from the Mac is fixed as of 2026-12-26).
+- [x] Calls: a call declined on the phone itself still shows "Missed call" on the Mac. (2027-01-02: after a call rings out
+  the phone watches the call log for that call's row (observer, ≤ 5 s) and sends `call-outcome`; the Mac waits up to 8 s.
+  Check on the Fold that Samsung's dialer logs declines as `REJECTED_TYPE` (5); other types still count as missed.)
+- [ ] Calls: a small call history on the Mac (recent calls from the phone's log with Call Back), now that the call log is
+  read anyway.
 
 - [ ] Fold: show webcam status/preview on the cover screen while unfolded (Jetpack WindowAreaController rear display), if Samsung supports it.
 - [x] Fold: Mac mirror window remembers separate sizes for folded vs unfolded. (2026-11-21, landscape too)
@@ -61,7 +64,10 @@ and add new ideas as they come up. Keep the rule: **small, safe, shippable incre
 - [x] Messages: show "Delivered" under texts sent from the Mac (request a delivery report; carriers vary). (2026-12-19:
   `sms-delivered` live, plus `delivered` from the SMS database's status column, so texts sent with Samsung Messages'
   own delivery reports show it too. Check on the Fold that the status column is updated for texts sent by Conduit.)
-- [ ] Messages: "Delivered" for picture messages (MMS delivery reports live in a separate table; not read yet).
+- [x] Messages: "Delivered" for picture messages. (2027-01-02: from the delivery-report rows (`m_type` 134, status 129)
+  the default SMS app stores, matched by `m_id`; only works if Samsung Messages keeps them — check on the Fold. The same
+  change stops those report rows from showing as empty "MMS" bubbles.)
+- [ ] Messages: "Read" for picture messages from read reports (`m_type` 136), if the carrier and the other phone send them.
 - [ ] MMS live push: if the phone is set not to auto-download MMS, a message downloaded later in place (same row) isn't
   pushed live; it still shows on the next refresh. Check on the Fold whether Samsung Messages re-uses the row.
 

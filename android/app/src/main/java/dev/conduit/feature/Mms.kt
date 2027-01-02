@@ -23,9 +23,14 @@ object Mms {
     private const val ADDR_TO = 151   // PduHeaders.TO
     private const val MAX_IMAGE_SIDE = 1600
     private const val TYPE_RETRIEVE_CONF = 132 // PduHeaders.MESSAGE_TYPE_RETRIEVE_CONF: a downloaded incoming MMS
+    private const val TYPE_DELIVERY_IND = 134  // PduHeaders.MESSAGE_TYPE_DELIVERY_IND: a delivery report
+    private const val TYPE_READ_ORIG_IND = 136 // PduHeaders.MESSAGE_TYPE_READ_ORIG_IND: a read report
+    private const val STATUS_RETRIEVED = 129   // PduHeaders.STATUS_RETRIEVED: the recipient's phone downloaded it
+    /** Reports are stored as rows of their own in the recipient's thread; they are not messages. */
+    private const val NOT_A_REPORT = "(${Telephony.Mms.MESSAGE_TYPE} IS NULL OR ${Telephony.Mms.MESSAGE_TYPE} NOT IN ($TYPE_DELIVERY_IND, $TYPE_READ_ORIG_IND))"
 
     /** One MMS row before its parts are read. `date` is in ms (the provider stores seconds). */
-    data class Row(val id: Long, val threadId: Long, val date: Long, val outgoing: Boolean, val read: Boolean)
+    data class Row(val id: Long, val threadId: Long, val date: Long, val outgoing: Boolean, val read: Boolean, val messageId: String? = null)
 
     private class Parts(val text: String, val attachments: JSONArray)
 
@@ -34,8 +39,8 @@ object Mms {
         runCatching {
             context.contentResolver.query(
                 MMS_URI,
-                arrayOf(Telephony.Mms._ID, Telephony.Mms.THREAD_ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.READ),
-                selection, args, "${Telephony.Mms.DATE} DESC"
+                arrayOf(Telephony.Mms._ID, Telephony.Mms.THREAD_ID, Telephony.Mms.DATE, Telephony.Mms.MESSAGE_BOX, Telephony.Mms.READ, Telephony.Mms.MESSAGE_ID),
+                if (selection == null) NOT_A_REPORT else "($selection) AND $NOT_A_REPORT", args, "${Telephony.Mms.DATE} DESC"
             )?.use { c ->
                 while (c.moveToNext() && out.size < limit) {
                     val box = c.getInt(3)
@@ -43,6 +48,7 @@ object Mms {
                         id = c.getLong(0), threadId = c.getLong(1), date = c.getLong(2) * 1000,
                         outgoing = box != Telephony.Mms.MESSAGE_BOX_INBOX,
                         read = c.getInt(4) == 1 || box != Telephony.Mms.MESSAGE_BOX_INBOX,
+                        messageId = c.getString(5),
                     )
                 }
             }
@@ -61,8 +67,10 @@ object Mms {
     }
 
     /** The latest [limit] MMS of a thread as `sms-messages` entries (ids are negative so they never clash with SMS ids). */
-    fun messagesFor(context: Context, threadId: Long, limit: Int = 60): List<JSONObject> =
-        rows(context, "${Telephony.Mms.THREAD_ID} = ?", arrayOf(threadId.toString()), limit).map { r ->
+    fun messagesFor(context: Context, threadId: Long, limit: Int = 60): List<JSONObject> {
+        val rows = rows(context, "${Telephony.Mms.THREAD_ID} = ?", arrayOf(threadId.toString()), limit)
+        val delivered = deliveredIds(context, rows.filter { it.outgoing }.mapNotNull { it.messageId })
+        return rows.map { r ->
             val parts = parts(context, r.id)
             val from = if (r.outgoing) "" else address(context, r.id, false)
             JSONObject()
@@ -74,7 +82,29 @@ object Mms {
                 .put("outgoing", r.outgoing)
                 .put("mms", true)
                 .put("attachments", parts.attachments)
+                .apply { if (r.outgoing && r.messageId?.let { it in delivered } == true) put("delivered", true) }
         }
+    }
+
+    /**
+     * Which of these sent MMS (by their network Message-ID) a recipient's phone has downloaded, according to the
+     * delivery reports the default SMS app stored. In a group, one recipient's report is enough. Empty if the
+     * SMS app doesn't keep reports or the carrier doesn't send them.
+     */
+    private fun deliveredIds(context: Context, messageIds: List<String>): Set<String> {
+        val ids = messageIds.filter { it.isNotBlank() }.distinct().take(200)
+        if (ids.isEmpty()) return emptySet()
+        val out = HashSet<String>()
+        runCatching {
+            context.contentResolver.query(
+                MMS_URI, arrayOf(Telephony.Mms.MESSAGE_ID),
+                "${Telephony.Mms.MESSAGE_TYPE} = $TYPE_DELIVERY_IND AND ${Telephony.Mms.STATUS} = $STATUS_RETRIEVED" +
+                    " AND ${Telephony.Mms.MESSAGE_ID} IN (${ids.joinToString(",") { "?" }})",
+                ids.toTypedArray(), null
+            )?.use { c -> while (c.moveToNext()) c.getString(0)?.let { out += it } }
+        }
+        return out
+    }
 
     /** The highest MMS row id right now (0 if none), the starting point for [newIncoming]. */
     fun latestId(context: Context): Long = runCatching {

@@ -59,13 +59,14 @@ closes.
 | `notification-removed` | `key` |
 | `clipboard` | `text?` · `image?` (b64 PNG) · `quiet?` (true for ⌘C/⌘X in the mirror window: the Mac skips the banner) |
 | `sms-threads` | `threads:[{threadId,address,name,snippet,date,read}]` |
-| `sms-messages` | `threadId, messages:[{id,address,body,date,outgoing,mms?,attachments?}]` — MMS entries have a negative `id`, `mms: true`, their text in `body` and `attachments:[{part, mime, name}]` for the other parts, plus `name` (the sender's contact name) on incoming MMS so group threads can label each sender. Threads whose newest message is an MMS appear in `sms-threads` too. Outgoing texts the carrier confirmed carry `delivered: true` (newer phones). |
+| `sms-messages` | `threadId, messages:[{id,address,body,date,outgoing,mms?,attachments?}]` — MMS entries have a negative `id`, `mms: true`, their text in `body` and `attachments:[{part, mime, name}]` for the other parts, plus `name` (the sender's contact name) on incoming MMS so group threads can label each sender. Threads whose newest message is an MMS appear in `sms-threads` too. Outgoing texts the carrier confirmed carry `delivered: true` (newer phones); sent MMS carry it too when the SMS app stored a delivery report saying a recipient downloaded it. MMS delivery/read reports are never listed as messages. |
 | `mms-image` | `part, image` (b64 JPEG, ≤ 1600 px; `""` if it couldn't be read) — reply to the Mac's request |
 | `contacts` | `query, results:[{name, number, label}]` (≤ 12) — reply to `contacts-search` |
 | `sms-received` | `threadId, address, name, body, date` · for a new picture/group message also `mms: true, id` (negative, as in `sms-messages`), `attachments`, `snippet` ("📷 Photo" when there's no text). Older Macs show just the text. |
 | `sms-sent` | `address, ok, error?` |
 | `sms-delivered` | `address, body, ok` — the carrier's delivery report for a text sent from the Mac (`ok: false` = the network gave up). Sent once per text, when the network reports; older Macs ignore it. |
-| `call` | `state` (`ringing`/`offhook`/`idle`), `number, name` |
+| `call` | `state` (`ringing`/`offhook`/`idle`), `number, name` · `outcomeFollows?` (true on the `idle` right after `ringing` when the phone can read its call log: a `call-outcome` follows, so newer Macs wait for it before showing "Missed call") |
+| `call-outcome` | `outcome` (`missed`/`declined`/`blocked`/`answered`/`unknown`), `number` — how a call that rang out ended, from the call log's type, sent within ~5 s of `idle`. Older Macs ignore it. |
 | `media` | `active, app, title, artist, album, playing, positionMs, durationMs, art?` (b64 JPEG) |
 | `open-url` | `url` |
 | `mac-input` | `kind` (`move`,`drag`,`down`,`up`,`click`,`rightclick`,`doubleclick`,`scroll`,`text`,`key`,`media`), `dx, dy, text, key` |

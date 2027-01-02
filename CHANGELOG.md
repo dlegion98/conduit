@@ -2,6 +2,11 @@
 
 Newest first. Each release's build number is the commit count on `main`.
 
+## Week of 2027-01-02
+- **Declined calls aren't "missed":** if you decline a call on the phone itself (or it's blocked), the Mac no longer shows a "Missed call" banner for it. Calls that really ring out still do.
+- **"Delivered" for picture messages:** a photo or group message you sent shows **Delivered** under it on the Mac once the other phone has downloaded it (when your carrier sends delivery reports and your SMS app keeps them).
+- **Fix:** delivery and read reports for picture messages no longer show up as empty "MMS" bubbles or bump a conversation to the top of the list.
+
 ## Week of 2026-12-26
 - **Your phone's Do Not Disturb quiets the Mac too:** while the phone is on Do Not Disturb (or a Mode that silences notifications), its notifications still reach the Mac but go quietly into Notification Center, with no banner or sound. The menu bar panel shows a moon while it's on. Calls still ring. Turn it off in Settings → Notifications → Do Not Disturb.
 - **Work with several received files at once:** in the Files view, ⌘-click or ⇧-click to select several (or ⌘A), then right-click to open, copy, send back or trash them all. ⌘C copies them so you can paste them all into Finder, Mail or a chat, and the Delete key moves them to the Trash.

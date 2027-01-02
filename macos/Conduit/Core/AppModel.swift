@@ -402,8 +402,28 @@ final class AppModel: ObservableObject {
             let declinedHere = declinedAt.map { Date().timeIntervalSince($0) < 60 } ?? false
             if call.state != "ringing" { declinedAt = nil }
             if previous.state == "ringing" && call.state == "idle" && !declinedHere {
-                NotificationsBridge.shared.missedCall(previous.number.isEmpty ? call.number : previous.number,
-                                                      name: previous.name.isEmpty ? call.name : previous.name)
+                let number = previous.number.isEmpty ? call.number : previous.number
+                let name = previous.name.isEmpty ? call.name : previous.name
+                if msg.bool("outcomeFollows") {
+                    // Newer phones check their call log first (declined on the phone or blocked isn't missed).
+                    // If the answer doesn't come, show it as missed anyway.
+                    let id = UUID()
+                    pendingMissed = (number, name, id)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                        guard let self, let p = self.pendingMissed, p.id == id else { return }
+                        self.pendingMissed = nil
+                        NotificationsBridge.shared.missedCall(p.number, name: p.name)
+                    }
+                } else {
+                    NotificationsBridge.shared.missedCall(number, name: name)
+                }
+            }
+        case "call-outcome":
+            // How a call that rang out ended, from the phone's call log (newer phones only).
+            guard let p = pendingMissed else { break }
+            pendingMissed = nil
+            if !["declined", "blocked", "answered"].contains(msg.str("outcome")) {
+                NotificationsBridge.shared.missedCall(p.number.isEmpty ? msg.str("number") : p.number, name: p.name)
             }
         case "media":
             var np = NowPlaying()
@@ -636,6 +656,8 @@ final class AppModel: ObservableObject {
 
     /// When Decline was pressed on the Mac, so the call ending isn't reported as missed.
     private var declinedAt: Date?
+    /// A call that rang out, waiting for the phone's `call-outcome` before "Missed call" is shown.
+    private var pendingMissed: (number: String, name: String, id: UUID)?
 
     /// Phone notifications arrive without a banner or sound while the phone is on Do Not Disturb
     /// (Settings → Notifications → "Follow the phone's Do Not Disturb", on by default).
